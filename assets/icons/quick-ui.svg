@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="86" height="86" viewBox="0 0 86 86">
+  <!-- Sailfish OS single shape 4: circle merged with the bottom-right square corner. -->
+  <path d="M 84.276 85.7 C 85.063 85.7 85.7 85.063 85.7 84.276 L 85.7 43 C 85.7 19.417 66.583 0.3 43 0.3 C 19.418 0.3 0.3 19.417 0.3 43 C 0.3 66.583 19.418 85.7 43 85.7 L 84.276 85.7 Z" fill="#000000"/>
+  <text x="43" y="55" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#ffffff">Qui</text>
+</svg>

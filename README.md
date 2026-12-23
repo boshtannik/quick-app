@@ -1,0 +1,183 @@
+# Quick UI
+
+> **Quick App fork:** this tree is the `quick-app` fork of the Quick UI
+> template, starting the migration toward transport-agnostic and
+> frontend-agnostic application bridges (native, web, mobile, embedded/UART,
+> CLI). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the planned architecture.
+> The current app, `.qui` tooling and `./do` commands are inherited from the
+> Quick UI baseline until those layers are implemented.
+
+A tiny swipe-first UI framework and template for Sailfish OS and PC, shipped
+with a sample app called **Qui example**.
+
+Quick UI is built for fast, one-finger, menu-style interfaces: a monochrome
+GTA V-like look, a line-based declarative UI language with no curly braces,
+compile-time validated UI definitions, generated typed Rust bindings, procedural
+sounds, and Sailfish vibration support.
+
+## Who is it for?
+
+Quick UI is for quick application development and prototyping: small tools,
+settings panels, launchers, control menus and utilities that should be usable
+with **one thumb only** — swiping up/down to move, right to open/accept, and
+left to go back/cancel.
+
+## Plug and go
+
+```sh
+git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
+cd sailfish-quick-ui-template
+
+./do dev        # run on PC
+./do check      # backend + compiler tests and workspace checks
+./do rpm build  # build the aarch64 RPM
+./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
+./do documentation show  # browse the .qui component reference in less
+./do documentation file  # write Markdown reference (default target/qui-documentation.md)
+```
+
+`./do documentation` prints help for the documentation section.
+`./do documentation show` generates a styled terminal reference of all `.qui`
+components (mandatory/optional parameters, Rust access) and opens it in `less`
+for searching/navigation; when piped/non-terminal it prints Markdown instead.
+`./do documentation file [FILE]` writes Markdown to `FILE` (default
+`target/qui-documentation.md`) and prints the path.
+
+No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
+installs it explicitly with `devel-su`; no questions are asked when
+`--sshlogin` and `--sshpass` are given.
+
+### Shell completion
+
+Tab completion for `./do` commands, subcommands and options is generated on
+demand from the single CLI definition in `xtask/src/cli.rs` (the same tree that
+generates `./do help`), so there are no hand-maintained shell scripts to update.
+`./do completion` prints help for the completion command.
+
+Enable completion persistently for your shell (idempotent; writes a generated
+script under `$XDG_DATA_HOME/quick-ui/completions/` and a managed `source` block
+in `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`):
+
+```sh
+./do completion bash enable
+./do completion zsh enable
+./do completion fish enable
+
+./do completion bash status   # enabled / outdated / disabled
+./do completion bash disable  # remove script + source block
+```
+
+Then open a new shell or `source` the updated rc file. After pulling changes to
+the `do` CLI, re-run `enable` (or check `status`) to refresh the generated script.
+Manual, non-persistent activation is still available:
+
+```sh
+eval "$(./do completion bash)"     # bash (not "| source" — that is fish syntax)
+eval "$(./do completion zsh)"      # zsh (after compinit)
+./do completion fish | source      # fish
+```
+
+Bare section commands print their own help: `./do documentation`, `./do rpm`,
+and `./do completion`.
+
+### Using the `.qui` language
+
+Screens are declared in `.qui` files using plain lines, no curly braces:
+
+```text
+# ui/screens/main.qui
+include ../menus/about.qui
+
+root main
+
+menu main
+  title title "My Menu"
+  label hint "Swipe up/down to select · right to activate · left to go back"
+  toggle sound "Sound effects" value=true
+  slider volume "Sound volume" min=0 max=100 step=10 value=30
+  input name "Name" placeholder="Your name" max-length=24 style=none invert-on-selected=true
+  action settings "Settings" to=settings
+  action quit "Quit"
+```
+
+- `include path` at top level merges another menu file; indented `include`
+  inside a menu pulls in a reusable item fragment.
+- `menu <name>` starts a menu; `root <name>` picks the starting menu.
+- `title` and `label` are non-selectable text (`title` is right-aligned).
+- `action <id> "label" [to=<menu>]` runs an action or opens a submenu (submenu
+  rows get a dot and support back-swipe navigation).
+- `toggle <id> "label" value=true|false` is a boolean switch.
+- `slider <id> "label" min=... max=... step=... value=...` opens a focused
+  slider on good swipe; hold/drag up/down changes the value.
+- `input`, `textarea`, `number` are text inputs with `placeholder`, `value`,
+  `style=underlined|bordered|none` (default `underlined`, shown when selected),
+  `max-length=<positive int>`, and `invert-on-selected=true|false` to invert
+  colors when selected like other rows (underscore alias `invert_on_selected`).
+- `choice <id> "label" options="A,B,C" value=0` is a single-choice picker;
+  `multi <id> "label" options="A,B" value="0"` is a multi-choice picker
+  showing `selected/total` before the dot.
+- `choice` generates a Rust enum, `multi` generates a Rust struct of booleans,
+  and each item gets typed callbacks/properties to wire in `src/main.rs`
+  (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
+- PC keyboard: Up/Down or `k`/`j` select, Right/Enter or `l` good/activate,
+  Left/Esc/Backspace or `h` bad/cancel (vim keys); Esc leaves text editing.
+- Theme colors are exposed as `theme-background`, `theme-foreground`,
+  `theme-selected-background`, and `theme-selected-foreground`.
+- Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited, default 30)
+  wired to the backend frame limiter.
+- `$version` in any `.qui` string is replaced at build time with the app
+  version (used by the About screen).
+- Sounds and vibration are configured at initialization through
+  `RuntimeOptions` (`SoundConfig`, `VibrationConfig`).
+
+Edit `ui/screens/main.qui`, add reusable menus under `ui/menus/` or fragments
+under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
+
+## Why Quick UI?
+
+- **One-finger control** — swipe up/down to select, right to open/activate,
+  left to go back/cancel. Hold and drag, or reverse direction without lifting,
+  to jump through several items quickly.
+- **Simple UI language** — write menus in `.qui` files using plain lines;
+  split reusable menus and fragments into standalone files with `include`.
+- **Compiler-checked** — the build-time compiler validates declarations and
+  generates typed Rust enums/structs, so invalid UI structure or logic fails at
+  compile time.
+- **Own components** — monochrome menu rows, right-aligned titles, inverted
+  selection, sliders, toggles, single/multi choice pickers, single-line,
+  multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
+  and `max-length` limits, plus progress, time, date and color pickers. Rapid
+  repeated time/date/color adjustments accelerate for long ranges, and pausing
+  briefly returns to calm 1× precision.
+- **Built-in feedback** — generated WAV sounds (select / good action / bad action
+  / error) and configurable Sailfish vibration with weak/normal/strong strength.
+- **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the
+  aarch64 RPM builds with the normal Rust toolchain plus `rpmbuild`.
+
+## Requirements
+
+- Rust stable toolchain; SDL2 dev libraries for PC development.
+- **Preview note:** the current GPU backend still uses a sibling Slint 1.20
+  checkout at `../slint-sailfish/slint` as the rendering/input substrate. Moving
+  to Quick UI's own renderer is the next milestone tracked in `TODO.md`.
+- RPM builds: `aarch64-linux-gnu-gcc` and `rpmbuild`. The required libSDL2 link
+  sysroot is vendored under `sysroot/`.
+
+## Layout
+
+- `ui/screens/main.qui` — entry screen.
+- `ui/menus/` — reusable standalone menus (`about.qui`, `playground.qui`).
+- `ui/screens/parts/` — reusable item fragments.
+- `framework/quick_ui.slint` — monochrome component library implementation
+  (rows, slider, inputs, progress, time/date/color pickers). You do not need it
+  for normal `.qui` apps; open it when you want to customize component
+  rendering or extend the framework.
+- `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
+- `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator;
+  component structs + doc comments in `src/components.rs` are the single source
+  for validation metadata and `./do documentation show`.
+- `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
+  vibration.
+- `src/main.rs` — app wiring, callbacks, themes and configuration.
+- `ARCHITECTURE.md` — planned Quick App bridge/protocol architecture.
+- `TODO.md`, `PLAN.md`, `LOG.md` — development tracker and design history.

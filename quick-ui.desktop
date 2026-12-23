@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Qui example
+Comment=Swipe-only monochrome declarative menu template
+Exec=/usr/bin/quick-ui
+Icon=quick-ui
+X-Nemo-Single-Instance=no

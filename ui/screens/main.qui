@@ -1,0 +1,13 @@
+# Main screen for the Quick UI template.
+include ../menus/about.qui
+include ../menus/playground.qui
+
+root main
+
+menu main
+  title heading "Quick UI"
+  label hint "Swipe up/down to select · right to activate · left to cancel"
+  include parts/controls.qui
+  action playground "Playground" to=playground
+  action about "About" to=about
+  action quit "Quit"

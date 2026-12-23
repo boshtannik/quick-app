@@ -1,0 +1,22 @@
+# Single source of truth for `do` commands.
+
+[app]
+id = "quick-ui"
+name = "Qui example"
+summary = "Swipe-only monochrome declarative menu template for Sailfish OS"
+version = "0.5.0"
+license = "MIT"
+
+[build]
+target = "aarch64-unknown-linux-gnu"
+linker = "aarch64-linux-gnu-gcc"
+sysroot = "sysroot"
+bin = "quick-ui"
+desktop_backend = "sdl2"
+
+[device]
+login = "defaultuser@172.28.172.1"
+install_dir = "/home/defaultuser/w/{{app.id}}"
+
+[desktop]
+backend = "sdl2"

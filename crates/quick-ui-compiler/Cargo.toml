@@ -1,0 +1,7 @@
+[package]
+name = "quick-ui-compiler"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Parser, validator, and Slint code generator for Quick UI .qui files"

@@ -1,0 +1,35 @@
+[package]
+name = "quick-ui"
+version = "0.5.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Swipe-only monochrome declarative menu template for Sailfish OS and PC"
+
+[[bin]]
+name = "quick-ui"
+path = "src/main.rs"
+
+[workspace]
+members = ["xtask", "crates/*"]
+default-members = ["."]
+
+[dependencies]
+# Local path to the Slint checkout with the gesture fixes used by the backend.
+slint = { path = "../slint-sailfish/slint/api/rs/slint", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "renderer-femtovg",
+] }
+quick-ui-backend = { path = "crates/quick-ui-backend" }
+
+[build-dependencies]
+slint-build = { path = "../slint-sailfish/slint/api/rs/build" }
+quick-ui-compiler = { path = "crates/quick-ui-compiler" }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

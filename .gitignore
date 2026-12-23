@@ -1,0 +1,25 @@
+# Rust and Cargo build caches
+/target/
+/.target-xtask/
+**/target/
+**/.cache/
+*.rs.bk
+
+# Generated packages and build artifacts
+*.rpm
+*.src.rpm
+*.rpmbuild/
+
+# Local logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

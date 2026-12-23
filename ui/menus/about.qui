@@ -1,0 +1,5 @@
+# Standalone menu file reused by including it at the top of a screen.
+menu about
+  title about_heading "About"
+  label about_text "Quick UI is a swipe-only declarative menu template."
+  label about_version "Version $version"

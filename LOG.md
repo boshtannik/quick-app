@@ -1,0 +1,501 @@
+# Quick UI — log
+
+## 2026-12-22 — project setup and decisions
+
+- Project location: `/home/jack/w/quick_ui`, separate from
+  `/home/jack/w/slint-sailfish`.
+- Reused the existing standalone Slint backend architecture:
+  SDL2 host + OpenGL/GLES + FemtoVG GPU renderer + Maliit D-Bus bridge.
+  Path dependencies point at `../slint-sailfish/slint`.
+- Decided to keep Slint as the drawing engine, but use **no `std-widgets`** and
+  no image assets. The new UI library is `ui/lib/quick_ui.slint`, built only
+  from Slint primitives (`Rectangle`, `Text`, `TextInput`, `TouchArea`,
+  `Flickable`).
+- Interaction model is swipe-only, implemented as a full-screen `TouchArea`
+  overlay that classifies a completed drag by dominant axis:
+  up/down selects previous/next, right activates/increases, left
+  cancels/decreases. Threshold starts at 24 logical px.
+- Default palette is monochrome black/white with configurable theme colors.
+  Selected rows invert; text/number inputs intentionally stay non-inverted
+  (left marker + border indicates selection).
+- Sound files are generated procedurally by `tools/generate_sounds.py` into
+  `assets/sounds/*.wav`: `select.wav` (660 Hz, 45 ms), `good_action.wav`
+  (880 Hz, 70 ms), `bad_action.wav` (587 Hz, 70 ms), `error.wav`
+  (2 × 392 Hz, 70 ms, 60 ms gap), all stereo 16-bit 44.1 kHz with short
+  attack/release envelopes to avoid clicks.
+  The backend embeds the WAVs with `include_bytes!` and plays them through
+  SDL audio (`SDL_OpenAudioDevice` + `SDL_QueueAudio`).
+- Declarative files use `.qui`, line-based, no curly braces. Top-level
+  `include`, `root`, `menu`; indented item lines; indented `include` includes a
+  reusable fragment. Example files created under `ui/screens/main.qui`,
+  `ui/screens/parts/controls.qui`, and `ui/menus/about.qui`.
+- Build pipeline: `build.rs` calls `quick-ui-compiler::compile_file`, validates
+  the declarations, writes generated Slint into `OUT_DIR`, then
+  `slint_build::compile_with_config` generates Rust bindings included via
+  `slint::include_modules!()`.
+- Open items for later user testing: exact slider/value gesture behavior,
+  text-input editing gestures, sound pitches/durations, and whether selection
+  should include labels.
+
+## 2026-12-22 — first working slice
+
+- Implemented `quick-ui-compiler` (`crates/quick-ui-compiler`): line parser,
+  validation diagnostics with file/line, top-level and in-menu fragment
+  includes, cycle detection, unique ids, slider/number validation, and Slint
+  code generation. Unit tests cover include/reuse parsing, invalid slider
+  bounds, duplicate ids, and include cycles (3 tests pass).
+- Implemented `ui/lib/quick_ui.slint`: `QuickUiHeader`, `QuickUiLabel`,
+  `QuickUiAction`, `QuickUiToggle`, `QuickUiSlider`, and `QuickUiInput`
+  (single-line, multi-line, numeric via `TextInput`). No `std-widgets`, no
+  images. Selected rows invert except text/number inputs.
+- Generated `QuickUiWindow` exposes theme colors, `active-menu`, per-item typed
+  properties/callbacks, `cancelled()`, and `play_sound(kind)`.
+- Added sample declarations:
+  - `ui/screens/main.qui` includes `ui/menus/about.qui` and fragment
+    `ui/screens/parts/controls.qui`.
+  - Demonstrates multi-menu switching (`About` → `Back`), invert theme toggle,
+    slider, single-line input, multi-line textarea, and number input.
+- Added procedural WAV generator `tools/generate_sounds.py` and generated
+  `assets/sounds/{select,good_action,bad_action,error}.wav` (stereo 16-bit
+  44.1 kHz). Backend embeds them and plays through SDL audio; added backend
+  audio parse unit test (total 12 backend tests).
+- Connected `src/main.rs` callbacks: sound playback, theme inversion, menu
+  switching, Quit.
+- Verified with an offscreen probe before removing it:
+  - swipe down selected next row and emitted `select`;
+  - swipe right on slider changed 50 → 55 with `good`;
+  - swipe left changed 55 → 50 with `bad`;
+  - swipe right on toggle flipped it; swipe left emitted `cancelled` + `bad`;
+  - rendered 480×800 black/white menu snapshot looked correct.
+- `./do check` passes (12 backend tests + 3 compiler tests + workspace check)
+  and `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm` without
+  warnings. Not yet deployed to a device.
+
+## 2026-12-22 — feedback pass: typed enums, submenus, keyboard, fixes
+
+- Replaced raw sound action strings with enums:
+  - generated Slint enum `QuickUiSound { select, good, bad, error }` and
+    typed `play-sound(sound: QuickUiSound)` callback;
+  - backend `Sound { Select, GoodAction, BadAction, Error }` enum; `play_sound`
+    now takes `Sound`.
+- Added named `QuickUiMetrics` constants in the UI library and named default
+  constants in the compiler; removed magic numbers from the touched code.
+- Menu title sections now support `title <id> "text"` (alias of header) and are
+  right-aligned; normal items stay left-aligned.
+- Added submenu support in `.qui` (`action <id> "label" to=<target>`), validated
+  at compile time (`unknown menu` errors). Action rows with a target draw a dot
+  at the right end.
+- Added `can-go-back` root property and upper-left back dot; `menu-requested`
+  callback with a Rust navigation stack in `src/main.rs`; cancel/left swipe on a
+  submenu pops back to the previous menu.
+- Added PC keyboard navigation: `FocusScope` handles Up/Down (select), Right
+  (activate), Left (cancel); tested offscreen with `WindowEvent::KeyPressed`.
+- Hold+drag selection: swipe layer now tracks drag steps of `swipe-step` and
+  calls `select-by(delta)` so one continuous drag can move several items;
+  verified 5 steps in one move event.
+- Slider progress fill fixed: separate dim track and full-opacity fill
+  rectangles; verified 70% and 80% bars render visibly in the snapshot.
+- Text/number inputs: `focus-input()` now sets selection offsets at end of text
+  (clamped by Slint) so cursor starts at the end; numeric input sends
+  `QT_IMH_DIGITS_ONLY` and disables prediction/autocapitalization in Maliit
+  hints so Sailfish should open the number keyboard.
+- Added `ui/menus/playground.qui` with Playground and nested Advanced submenus,
+  included above About in `ui/screens/main.qui`, with toggles, sliders, text,
+  textarea, number inputs, and nested submenu action.
+- Created `TODO.md` with all requests and remaining architecture work; the
+  biggest pending item is removing Slint entirely and building our own clean
+  framework (no Slint, no third-party UI dependencies). Current docs state this
+  honestly; they must be rewritten after the migration.
+
+Verification after this pass: offscreen probe verified keyboard arrows,
+hold-drag selection, submenu request, slider fill, back dot, and title
+alignment. `./do check` passes (12 backend tests + 4 compiler tests +
+workspace check), and warning-free aarch64 `./do rpm build` produces
+`quick-ui-0.1.0-1.aarch64.rpm`. Phone verification of numeric keyboard hints,
+cursor-at-end, dots/navigation, and audio is still pending.
+
+## 2026-12-22 — submenu polish, slider edit mode, choices, sound config
+
+- Removed/kept no "Back" action buttons; submenus are exited with bad/left
+  swipe via the navigation stack.
+- Hold+drag navigation now supports reversing direction without lifting the
+  finger: signed drag steps are compared against the last step count, so
+  dragging back up navigates back the same number of items.
+- Slider edit mode: good/right opens the slider (back dot shown); hold+drag
+  up/down or keyboard Up/Down changes the value by `step`; bad/left exits edit
+  mode without changing menu selection.
+- Input/textarea style: `style=underlined` (default) draws only a bottom line;
+  `style=bordered` keeps the box border. Sample uses underlined for name/bio
+  and bordered for notes/token.
+- Sound configuration: added `SoundConfig { enabled, volume }` to
+  `RuntimeOptions` passed at initialization; runtime `set_sound_enabled` and
+  `set_sound_volume`; Playground sound toggle and volume slider are wired to
+  those APIs.
+- Added `choice` and `multi` components in `.qui`:
+  - `choice` opens a chooser overlay with single selection, dot marking the
+    current option, right confirms, left cancels;
+  - `multi` opens a chooser of toggles, right toggles the highlighted option,
+    left closes; validates options/values at compile time.
+- Updated Playground with Difficulty (choice), Features (multi), sound controls,
+  and Advanced submenu; added input-style and chooser compiler tests.
+- Verified offscreen: slider edit 50→40 via up-drag then reverse down-drag back
+  to 50 without lifting; right/left/menu actions; choice selection value 2;
+  multi option toggled; underline/bordered rendering and playground snapshot.
+- `./do check` passes (13 backend tests + 5 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`. Phone
+  verification still pending for these latest changes.
+
+## 2026-12-22 — typed choice/multi model, slider overlay, vibration, style none
+
+- Choice/multi now generate a typed Rust model file (`OUT_DIR/quick_ui_model.rs`,
+  included by `src/main.rs`): enums with `from_value`/`as_value`/`label`/`INITIAL`
+  for choice, bool-field structs with `from_flags`/`flags`/`OPTION_LABELS` for
+  multi. `src/main.rs` uses these types for callbacks and app state.
+- Choice/multi rows display their current selected value text on the right side
+  before the submenu dot. Multi values join selected option labels with commas.
+- Slider edit mode now renders an overlay with only the active slider (leaving
+  the back dot above it); swipe/keyboard Up increases, Down decreases; bad/left
+  exits. Returning from submenus preserves per-menu selected positions via
+  `menu-selected-<menu>` root properties.
+- Added `style=none` for inputs/textarea; default remains `underlined` for both
+  single- and multi-line; sample about/controls show underlined, bordered, and
+  none.
+- Added vibration framework support:
+  - `VibrationStrength { Weak, Normal, Strong }`,
+    `VibrationConfig { enabled, strength }` in `RuntimeOptions`;
+  - Sailfish ngfd D-Bus feedback (`feedback_press_weak` / `feedback_press` /
+    `feedback_press_strong`) with runtime `set_vibration_enabled`,
+    `set_vibration_strength`, `vibrate()`;
+  - `vibrate()` fires alongside sound events when enabled.
+- Playground Features multi = "Sound effects,Vibration,Turbo mode", wired to
+  real sound/vibration toggles; Vibro strength choice mapped to backend config;
+  Difficulty choice updates typed Rust state.
+- Offscreen probe verified: slider up/down direction and reverse-drag, slider
+  edit overlay isolation, selected-row persistence across menu switches, and
+  typed `Difficulty::from_value` callback.
+- `./do check` passes (13 backend tests + 5 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`. Vibration
+  and phone-specific behavior still need device verification.
+
+## 2026-12-22 — multi summary text
+
+- Multi rows now display `<selected>/<total>` (for example `2/3`) on the right
+  side just before the submenu dot, replacing the joined option labels. The
+  chooser overlay still shows each option toggle. `./do check` passes (13
+  backend + 5 compiler tests) and warning-free aarch64 RPM build passes.
+
+## 2026-12-22 — D-Bus vibration fix, max-length, numeric keyboard, default style
+
+- Found why vibration did not appear: ngfd listens on the **system bus** as
+  `com.nokia.NonGraphicFeedback1.Backend` with interface
+  `com.nokia.NonGraphicFeedback1` (method `Play(s event, a(sv) properties) -> u`).
+  Verified directly via `gdbus call --system ...` for
+  `feedback_press_weak`, `feedback_press`, `feedback_press_strong` (event ids
+  1089/1090/1091 returned). Backend `feedback.rs` now uses the system bus,
+  correct destination/interface, and `Vec<(String, Value)>` properties.
+- Added input/textarea/number `max-length=<positive int>` (default 128):
+  compiler validates positive values and initial text length; generated
+  `limit-text` root callback + `install_quick_ui_hooks(&ui)` in
+  `quick_ui_model.rs` truncates by Unicode chars on edit. Sample fields set
+  limits (name 24, notes 180, age 3, etc.). Verified typing 40 chars into
+  name yields 24.
+- Numeric keyboard: backend now sends both Qt hints
+  `ImhDigitsOnly | ImhPreferNumbers` and Maliit `contentType = 1`
+  (`NumberContentType`), with prediction/autocapitalization disabled.
+- Main menu notes (multiline) now uses default underlined style (removed sample
+  `style=bordered`); bordered remains available via style param (Callsign in
+  Advanced) and none via Token.
+- `./do check` passes (13 backend tests + 6 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`.
+
+## 2026-12-22 — phone vibration confirmed
+
+- Sent weak/normal/strong test pulses via the ngfd system bus using
+  `feedback_press` with `haptic.effect` overrides:
+  - Weak: `touch_weak` (10 ms)
+  - Normal: `short` (33 ms)
+  - Strong: `strong` (66 ms)
+- User confirmed all pulses are felt and the named strength levels can be
+  relied on. (Earlier 10/20/30 ms events were too similar to distinguish.)
+
+## 2026-12-22 — multi summary fix and playground cleanup
+
+- Fixed multi value text: the count expression now sums both booleans in
+  parentheses before string conversion, so it shows `2/2` instead of
+  `110/2`.
+- Removed placeholder Playground items without real behavior: `Difficulty`
+  choice and `Turbo mode` (both the multi option and separate toggle).
+  Playground Features multi is now `Sound effects,Vibration` (both wired to
+  backend config), plus Vibro strength, volume, inputs, and Advanced submenu.
+
+## 2026-12-22 — Sailfish app icon
+
+- Added a Sailfish-style launcher icon using the official Sailfish base shape
+  (circle + bottom-right square corner / single-shape4 path, 0.3 px safe
+  padding) with white "Qui" text on black. SVG source at
+  `assets/icons/quick-ui.svg`; PNGs generated at the four Sailfish hicolor sizes
+  (86, 108, 128, 172) under `assets/icons/hicolor/<size>/apps/quick-ui.png`.
+- Updated `quick-ui.desktop` to `Icon=quick-ui` and taught xtask RPM packaging
+  to install all four icon sizes under `/usr/share/icons/hicolor/` (using
+  `install -D` to create target directories). Verified the built RPM contains
+  all four icon paths.
+
+## 2026-12-22 — Qui example v0.2.0 release prep
+
+- Renamed the sample application display name to "Qui example" (`template.toml`,
+  desktop file, window title, xtask fallback) and bumped the app/RPM version to
+  `0.2.0`.
+- Embedded the app icon in the binary (BMP via `include_bytes!`) and set it as
+  the SDL window icon; RPM continues to install all four Sailfish hicolor PNGs.
+- Expanded README with "Who is it for?", complete `.qui` language reference,
+  plug-and-go commands, theme/sound/vibration notes and updated layout.
+- Built `quick-ui-0.2.0-1.aarch64.rpm` + SRPM; `./do check` passes (13 backend +
+  6 compiler tests). Preparing GitHub release v0.2.0 and removing v0.1.0.
+
+## 2026-12-22 — selected-only input styling and build cache
+
+- Input/textarea border/underline is now hidden while unselected and shown only
+  when selected (underlined/bordered styles; none shows neither).
+- Explicitly enabled incremental builds in `.cargo/config.toml`; build caches
+  (`.target-xtask` / `target`) are kept between runs instead of being cleaned.
+
+- Fixed selected input styling visibility: text/number inputs are intentionally
+  not inverted, so their selected indicator, border and underline now use the
+  normal foreground color instead of the (invisible on black) selected text
+  color.
+
+- Updated sample `.qui` inputs in Main, Playground and Advanced to explicitly
+  use `style=underlined` (number inputs remain underlined by default).
+
+- Added `invert-on-selected=true|false` for `input`, `textarea`, and `number`
+  (underscore alias `invert_on_selected` accepted). When true, the selected
+  field inverts background/text like other rows. Sample `.qui` fields now use
+  `style=none invert-on-selected=true` so selected inputs invert cleanly with
+  no border or underline.
+
+## 2026-12-22 — $version substitution and v0.3.0 release
+
+- Added `$version` string substitution in the `.qui` compiler, populated from
+  `CARGO_PKG_VERSION` in `build.rs`; About now shows `Version 0.3.0` via
+  `label about_version "Version $version"`.
+- Bumped app/RPM version to `0.3.0`; README documents `$version`.
+- Built `quick-ui-0.3.0-1.aarch64.rpm` + SRPM; prepared new release and removed
+  v0.2.0.
+
+## 2026-12-22 — progress, time, date, color pickers and typed helpers
+
+- Added `progress <id> "label" min= max= value= [unit=]` display component
+  (`QuickUiProgress`), set from Rust with `<id>_value`.
+- Added focused picker components with the same swipe/hold-drag UX as sliders:
+  - `time <id> "label" value="HH:MM"` (cycles hour/minute);
+  - `date <id> "label" value="YYYY-MM-DD"` (cycles year/month/day, clamps day to
+    month length including leap years);
+  - `color <id> "label" value="#RRGGBB"` (cycles R/G/B with color swatch).
+  Right/good switches active segment, Left/bad closes, Up/Down or hold+drag
+  changes the active segment.
+- Added generated Rust helper value structs and `impl QuickUiWindow` convenience
+  methods: `TimeValue`, `DateValue`, `ColorValue`, plus `set_<id>_choice`,
+  `set_<id>_flags`, `set_<id>_time`, `set_<id>_date`, `set_<id>_color` and
+  matching getters.
+- Added progress/time/date/color examples in Playground and compiler tests for
+  parsing/validation. Verified offscreen editing: alarm 07:30 -> 08:29,
+  birthday 1990-06-15 -> 1991-05-16, accent color 58,123,213 -> 59,124,212,
+  battery progress 42.5.
+
+## 2026-12-22 — v0.4.0 release
+
+- Added progress, time, date and color picker components plus typed Rust
+  helper structs/methods for easy value setting.
+- Color rows show a larger swatch dot at the right instead of RGB text.
+- Bumped app/RPM version to 0.4.0; rebuilt and published release v0.4.0.
+
+- Default volume lowered to 30%: SoundConfig volume 0.3, Main Volume slider
+  value=30, Playground Sound volume slider value=30.
+
+## 2026-12-22 — v0.4.1 release
+
+- Default volume set to 30% (SoundConfig and both sample sliders).
+- Bumped app/RPM version to 0.4.1; replaces v0.4.0 release.
+
+## 2026-12-22 — binary size optimization and 2 MB target
+
+- Added release profile: opt-level="z", lto="fat", codegen-units=1,
+  panic="abort", strip="symbols"; removed unused Slint image/svg feature pulls
+  (with a local Slint femtovg Cargo feature tweak) and removed
+  `image-default-formats` from template deps.
+- Result: RPM shrank from 8,553,277 bytes (~8.55 MB) to ~4.28 MB (4,284,677
+  bytes), binary stripped from 20.9 MB to 7.1 MB.
+- Lower bound analysis: even `xz -9` on the stripped 7.1 MB binary is ~3.4 MB.
+  Reaching the requested <=2 MB (or 0.5 MB) is not possible while Slint +
+  FemtoVG + parley/harfrust/fontique/swash and zbus remain linked. Requires the
+  planned own-renderer migration (own minimal OpenGL renderer + simple text
+  layout/rasterization or system FreeType) and likely replacing zbus with a
+  minimal D-Bus implementation.
+
+## 2026-12-23 — Playground FPS limit choice
+
+- Added `choice fps_limit "FPS limit" options="5,15,30,60,120,Not limited"
+  value=4` to Playground and wired `on_fps_limit_changed` to
+  `quick_ui_backend::set_max_fps` (Not limited -> None). Initial choice value
+  is synchronized from `RuntimeOptions::max_fps`; default remains 120 FPS.
+
+- Default FPS limit changed from 120 to 30 (DEFAULT_MAX_FPS=30 and Playground
+  fps_limit value=2); runtime choices unchanged (5/15/30/60/120/Not limited).
+
+## 2026-12-23 — generated `.qui` documentation and ./do qui-documentation
+
+- Added `quick-ui-compiler::docs::render_markdown_documentation()` with a
+  component schema covering title, label, action, toggle, slider, progress,
+  input, textarea, number, choice, multi, time, date and color, plus language
+  structure and common conventions.
+- Added `./do qui-documentation` in xtask: generates Markdown, opens it in
+  `less -R` on a terminal, prints to stdout for pipes/AI (`--print`), or writes
+  a file with `--output FILE`.
+
+- Renamed documentation command to `./do qui documentation` (subcommand style,
+  consistent with `rpm build` / `rpm deploy`).
+
+- `./do qui` with no subcommand now prints `qui` help; `./do qui help` does the
+  same. `./do qui documentation` renders ANSI-formatted terminal docs and pages
+  them with `less -R`; non-terminal output / `--print` / `--output` still use
+  Markdown.
+
+- Moved component library implementation out of `ui/` to `framework/quick_ui.slint`
+  (not hidden; visible but outside the app-authoring area). Developers normally
+  only edit `.qui` files in `ui/`, and can open `framework/quick_ui.slint` when
+  they want to customize component rendering or extend components.
+
+## 2026-12-23 — component docs generated from Rust component definitions
+
+- Added `crates/quick-ui-compiler/src/components.rs`: real Rust component structs
+  (`Title`, `Slider`, `Input`, ...) with doc comments on structs and fields.
+  `Option<T>` marks optional parameters; marker types live in
+  `component_types.rs`.
+- Added `metadata.rs` which reads `components.rs` via `include_str!`, extracts
+  summaries/parameter docs/types, and supplies component validation metadata.
+- Rewrote `docs.rs` to generate Markdown and ANSI terminal docs entirely from
+  that extracted metadata (no duplicated component/parameter descriptions);
+  Rust access lines are derived from component keyword/fields. Parser now uses
+  metadata for allowed properties and mandatory-property validation.
+
+## 2026-12-23 — PC keyboard good/bad action keys
+
+- Global key handling in generated menus now maps Enter to activate/good (same
+  as Right Arrow) and Escape/Backspace to cancel/bad (same as Left Arrow), in
+  addition to arrow navigation. While editing a text field the keys still go
+  to the input.
+
+- Fixed leaving text edit mode from PC keyboard: `QuickUiInput` now intercepts
+  Escape in its TextInput `key-pressed` callback and forwards to the menu's
+  cancel/exit-editing path; Backspace and Left Arrow remain available to the
+  text editor.
+
+- Added vim navigation keys for PC: `j`/`k` = down/up select, `l` = right /
+  good/activate, `h` = left / bad/cancel. Typing in text inputs still works
+  because key-focus rejects while editing.
+
+## 2026-12-23 — accelerated time/date/color picker adjustment
+
+- Added picker repeat acceleration: consecutive adjustments in the same
+  direction build a repeat streak (resets on opposite direction, field switch
+  or close) and scale the step through 1x, 2x, 4x, 8x, 16x, 32x thresholds
+  stored in `QuickUiMetrics`. Applied to time, date and color pickers; verified
+  color red 58 -> 94 after 10 held ups, then direction change 93.
+
+- Added calm-mode return to accelerated pickers: shared `picker-accelerated-step`
+  checks `animation-tick()` against `QuickUiMetrics.picker-calm-timeout` (350 ms);
+  a pause resets the repeat streak so the next adjustment is 1×.
+- Introduced the `AcceleratedAdjustment` marker trait in `component_types.rs`
+  and implemented it for `Time`, `Date`, `Color` in `components.rs`; metadata
+  extracts the trait implementations and generated docs automatically include
+  the acceleration/calm behavior for those components (not for slider/choice/etc).
+
+## 2026-12-23 — shell tab completion for ./do
+
+- Added `completions/do.bash`, `do.zsh`, `do.fish` covering top-level commands,
+  `qui documentation|help`, `rpm build|deploy`, options and backend values.
+- Added `./do completion [bash|zsh|fish]` to print the completion script and
+  documented how to source it in the README.
+
+## 2026-12-23 — completions generated from a single CLI definition
+
+- Added `xtask/src/cli.rs` with declarative CLI command/subcommand/option/
+  argument data (help descriptions, aliases, value kinds).
+- Added `xtask/src/completion.rs` to generate bash, zsh and fish completion
+  scripts from that tree at runtime (`./do completion <shell>`).
+- Generated `./do help`, `./do qui help` and all completion scripts from the
+  same definition; removed the hand-written `completions/do.{bash,zsh,fish}`
+  files so commands/options only need updating in `cli.rs` (plus dispatch).
+- Dispatch option parsing now uses the option names/aliases from the same
+  option specs; added xtask unit tests covering help and all generated shells.
+
+- Simplified generated `./do help` / `./do qui help` back to the concise flat
+  command list and compact option groups while still deriving command names,
+  usages, option labels/descriptions and notes from `xtask/src/cli.rs`.
+
+- Added top-level `./do documentation` shorthand (alias of `./do qui
+  documentation`) so `./do docu<TAB>` completes to `documentation`; kept
+  `./do qui document/TAB` completion working and kept the alias out of help.
+
+## 2026-12-23 — documentation show/file subcommands and section help
+
+- Promoted documentation to top-level `./do documentation` with subcommands
+  `show` and `file [FILE]` (replacing the old `./do qui documentation` and
+  `--print`/`-o` flags). `show` pages ANSI docs on a terminal and prints
+  Markdown when piped; `file` writes Markdown to FILE or default
+  `target/qui-documentation.md` and prints the path.
+- Bare section commands now print their section help: `./do documentation`,
+  `./do rpm` (previously defaulted to build), and `./do completion` (previously
+  defaulted to bash). Removed the old `qui` wrapper; `completion <shell>`
+  remains explicit and `rpm build`/`deploy` remain explicit.
+- Generalized positional argument completion (choices/file) in bash/zsh/fish
+  generated scripts, including file completion for `documentation file`.
+  Verified generated bash/zsh/fish completion scripts and interactive tab
+  completion for `./do docu<TAB>` -> `documentation` and
+  `./do documentation sh<TAB>` -> `show`.
+
+- Handle broken stdout pipes quietly in `./do` output helpers so e.g.
+  `./do completion bash | source` (fish-style pipe misuse in bash) no longer
+  panics with "failed printing to stdout: Broken pipe"; bash users must use
+  `eval "$(./do completion bash)"`.
+
+- Clarified completion activation help/README: bash/zsh use `eval "$(./do
+  completion bash|zsh)"` (or bash `source <(...)`); `| source` is fish syntax.
+
+## 2026-12-23 — ./do completion <shell> enable/disable/status
+
+- Added completion installer actions for bash, zsh and fish:
+  `./do completion <shell> enable|disable|status`.
+- Enable writes a generated script snapshot to
+  `$XDG_DATA_HOME/quick-ui/completions/do.<shell>` and adds a marker-delimited
+  `source '...'` block to `~/.bashrc`, `${ZDOTDIR:-$HOME}/.zshrc`, or
+  `$XDG_CONFIG_HOME/fish/config.fish`; disable removes both; status reports
+  enabled/outdated/disabled. Idempotent and re-enable refreshes snapshots.
+- Generalized positional argument completion to multiple arguments with fish
+  `__fish_is_nth_token` indexing, so `completion <shell> <action>` completes
+  shell names and then enable/disable/status; bash helper now clears COMPREPLY.
+- Verified enable/status/disable in temp HOME for all shells and sourced the
+  generated bash/zsh/fish scripts; tests pass.
+
+## 2026-12-23 — v0.5.0 release
+
+- Bumped app/RPM version to 0.5.0.
+- Built `quick-ui-0.5.0-1.aarch64.rpm` (4,295,979 bytes, ~4.1 MB) and
+  `quick-ui-0.5.0-1.src.rpm`; `./do check` passes (13 backend + 11 compiler
+  tests) and `./do rpm build` is warning-free.
+- Published release v0.5.0 with updated notes/assets and removed older v0.4.1
+  and v0.3.0 releases.
+
+## 2026-12-23 — Quick App fork and bridge architecture planning
+
+- Copied the Quick UI template into `/home/jack/w/quick-app` (without build
+  caches) as the starting fork; inherited app, `.qui` compiler, tests and
+  `./do` tooling remain unchanged and buildable.
+- Added `ARCHITECTURE.md` describing the planned transport-/frontend-agnostic
+  architecture: shared Rust protocol data types, switchable bridge traits,
+  semantic UI mode and pre-rendered display-list mode (for UART/MCU clients
+  without a GUI library), capabilities/framing/CRC/resync, normalized input
+  actions, target clients (native, web, mobile, embedded, CLI), safety model,
+  migration stages and open design questions.
+- Added a fork note and architecture link to `README.md`; tracked planned
+  bridge milestones in `TODO.md`.

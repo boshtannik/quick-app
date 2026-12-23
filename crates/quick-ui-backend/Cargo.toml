@@ -1,0 +1,21 @@
+[package]
+name = "quick-ui-backend"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Standalone Slint platform backend: SDL2 host, FemtoVG GPU renderer, Sailfish Maliit bridge, sounds"
+
+[dependencies]
+i-slint-core = { path = "../../../slint-sailfish/slint/internal/core", default-features = false, features = [
+    "std",
+] }
+# Use the device's fontconfig at runtime instead of requiring a cross
+# pkg-config/sysroot at build time.
+i-slint-common = { path = "../../../slint-sailfish/slint/internal/common", features = ["fontconfig-dlopen"] }
+slint = { path = "../../../slint-sailfish/slint/api/rs/slint", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "renderer-femtovg",
+] }
+zbus = { version = "5.19", features = ["p2p"] }
