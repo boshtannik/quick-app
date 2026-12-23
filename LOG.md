@@ -567,3 +567,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
   MIT License or GNU GPL v3.0-or-later.
 - Updated Cargo manifests, `template.toml`, and README with the dual-license
   SPDX expression `MIT OR GPL-3.0-or-later` and a License section.
+
+- Added the playful note that even FAX or regular postal mail could
+  theoretically be a UI backend/bridge (README + ARCHITECTURE).

@@ -38,6 +38,8 @@ Write the application logic once in Rust and describe the interface once in `.qu
 
 One application core, one UI description, your choice of frontend.
 
+> **And just for fun:** the bridge idea has no upper limit — in theory even **FAX** or **regular postal mail** could be a “backend” for sending the UI! 😄
+
 ## Screenshots
 
 <p align="center">

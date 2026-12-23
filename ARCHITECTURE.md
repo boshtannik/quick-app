@@ -456,6 +456,10 @@ frontend adapter can become a client. Capable clients use semantic mode;
 resource-constrained embedded clients can use pre-rendered display-list mode
 with only a small interpreter and input scanner.
 
+For fun — and to illustrate that the bridge boundary is open-ended — even a
+**FAX** or **regular postal mail** backend could be imagined, sending rendered
+UI pages out through a very slow, very retro transport. 😄
+
 ### 13.3 Bridge conformance tests and progress back-propagation
 
 The framework is designed to be self-complete: components and protocol
