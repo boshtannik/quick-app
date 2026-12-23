@@ -560,3 +560,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Updated README screenshot references to the renewed captures
   (`screenshots/web-client.png` and `screenshots/tui-client.png`) and removed
   the replaced `html-client.png` / `tui-playground.png` files.
+
+## 2026-12-23 — dual MIT / GPL-3.0 licensing
+
+- Added `LICENSE-MIT` and `LICENSE-GPL-3.0` so users can choose either the
+  MIT License or GNU GPL v3.0-or-later.
+- Updated Cargo manifests, `template.toml`, and README with the dual-license
+  SPDX expression `MIT OR GPL-3.0-or-later` and a License section.

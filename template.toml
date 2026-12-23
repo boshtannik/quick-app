@@ -5,7 +5,7 @@ id = "quick-ui"
 name = "Qui example"
 summary = "Swipe-only monochrome declarative menu template for Sailfish OS"
 version = "0.5.0"
-license = "MIT"
+license = "MIT OR GPL-3.0-or-later"
 
 [build]
 target = "aarch64-unknown-linux-gnu"

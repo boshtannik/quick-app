@@ -296,3 +296,13 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.
 - `ARCHITECTURE.md` — planned Quick App bridge/protocol architecture.
 - `TODO.md`, `PLAN.md`, `LOG.md` — development tracker and design history.
+
+## License
+
+Quick App is dual-licensed for everyone to choose:
+
+- **MIT License** — see [`LICENSE-MIT`](LICENSE-MIT)
+- **GNU General Public License v3.0 or later** — see [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0)
+
+You may use, modify, and distribute this project under either license, at your
+choice. Pick the one that best fits your application.

@@ -2,6 +2,6 @@
 name = "quick-ui-compiler"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "MIT OR GPL-3.0-or-later"
 publish = false
 description = "Parser, validator, and Slint code generator for Quick UI .qui files"

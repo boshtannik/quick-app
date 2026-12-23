@@ -2,7 +2,7 @@
 name = "quick-ui-backend"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "MIT OR GPL-3.0-or-later"
 publish = false
 description = "Standalone Slint platform backend: SDL2 host, FemtoVG GPU renderer, Sailfish Maliit bridge, sounds"
 
