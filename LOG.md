@@ -525,3 +525,22 @@ cursor-at-end, dots/navigation, and audio is still pending.
   iOS/Android, Windows/macOS planned; conformance tests as progress
   back-propagation for AI/developers). Noted that Quick App itself is not
   published yet; only the Sailfish template v0.5.0 is published.
+
+## 2026-12-23 — server-rendered ANSI terminal bridge (`./do tui`)
+
+- Added `ansi.rs`: server-side character-grid renderer matching the
+  monochrome Quick UI hierarchy with reverse-video selection, right-aligned
+  titles, ON/OFF toggles, `[###---]` sliders/progress, inputs with editing
+  caret, submenu/back dots, choice/multi/time/date/color overlays, theme
+  inversion and selected-row centering.
+- Added `tui.rs`: telnet (echo/SGA/NAWS negotiation) and raw TCP ANSI server
+  with line-diff redraws, alternate-screen restore, escape-sequence key
+  parser, UTF-8 input, input editor with Backspace/Delete/Left/Right/Home/End
+  and max-length/numeric handling, cleaned up selection/history/quit flow.
+- Added `quick-ui-tui` binary and `./do tui [--listen HOST:PORT] [--raw]
+  [--size COLSxROWS]`; integrated with generated help/completion and
+  `./do check`.
+- Verified raw TCP with a Python/pyte client (selection, slider edit, input
+  editing `Bob` -> `BXo`, submenu/back dot, overlays) and real `telnet` pty
+  with 90x28 NAWS resize; tests pass: 13 bridge + 1 web + 1 tui + backend/
+  compiler suites.

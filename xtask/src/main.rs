@@ -567,7 +567,15 @@ fn main_run() -> Result<(), String> {
             )?;
             cargo(
                 &project_root(),
-                &["test", "-p", "quick-ui-bridge", "-p", "quick-ui-web"],
+                &[
+                    "test",
+                    "-p",
+                    "quick-ui-bridge",
+                    "-p",
+                    "quick-ui-web",
+                    "-p",
+                    "quick-ui-tui",
+                ],
                 None,
                 dry,
             )?;
@@ -590,6 +598,29 @@ fn main_run() -> Result<(), String> {
                 None,
                 dry,
             )
+        }
+        "tui" => {
+            let listen =
+                option_spec(rest, &cli::LISTEN).unwrap_or_else(|| "127.0.0.1:7001".to_string());
+            let size =
+                option_spec(rest, &cli::SIZE).unwrap_or_else(|| "80x24".to_string());
+            let raw = has(rest, cli::RAW.long);
+            let mut args = vec![
+                "run",
+                "--package",
+                "quick-ui-tui",
+                "--bin",
+                "quick-ui-tui",
+                "--",
+                "--listen",
+                listen.as_str(),
+                "--size",
+                size.as_str(),
+            ];
+            if raw {
+                args.push("--raw");
+            }
+            cargo(&project_root(), &args, None, dry)
         }
         "documentation" => dispatch_documentation(rest),
         "completion" => dispatch_completion(rest),

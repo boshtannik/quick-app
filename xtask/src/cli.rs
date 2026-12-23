@@ -112,6 +112,33 @@ pub const PORT: OptionSpec = OptionSpec {
     help: "HTTP port for the HTML client bridge (default 8080)",
 };
 
+pub const LISTEN: OptionSpec = OptionSpec {
+    long: "--listen",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "ADDR",
+    help: "TCP address for the ANSI terminal bridge (default 127.0.0.1:7001)",
+};
+
+pub const RAW: OptionSpec = OptionSpec {
+    long: "--raw",
+    short: None,
+    aliases: &[],
+    value: None,
+    value_name: "",
+    help: "use raw TCP bytes instead of telnet negotiation (for nc/socat)",
+};
+
+pub const SIZE: OptionSpec = OptionSpec {
+    long: "--size",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "COLSxROWS",
+    help: "initial terminal size for the ANSI bridge (default 80x24)",
+};
+
 pub const SSHLOGIN: OptionSpec = OptionSpec {
     long: "--sshlogin",
     short: None,
@@ -138,6 +165,10 @@ const ROOT_HELP_GROUPS: &[HelpOptionGroup] = &[
     HelpOptionGroup {
         label: "web options",
         options: &[PORT],
+    },
+    HelpOptionGroup {
+        label: "tui options",
+        options: &[LISTEN, RAW, SIZE],
     },
     HelpOptionGroup {
         label: "rpm deploy options",
@@ -205,6 +236,17 @@ const WEB: CommandSpec = CommandSpec {
     usage: " [--port PORT]",
     help: "serve the example template through the HTML client bridge",
     options: &[PORT],
+    arguments: &[],
+    subcommands: &[],
+    notes: "",
+    help_hidden: false,
+};
+
+const TUI: CommandSpec = CommandSpec {
+    name: "tui",
+    usage: " [--listen ADDR]",
+    help: "serve the example template as server-rendered ANSI (telnet/raw TCP)",
+    options: &[LISTEN, RAW, SIZE],
     arguments: &[],
     subcommands: &[],
     notes: "",
@@ -331,7 +373,7 @@ pub const ROOT: CommandSpec = CommandSpec {
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, WEB, DOCUMENTATION, RPM, COMPLETION, HELP],
+    subcommands: &[CHECK, DEV, WEB, TUI, DOCUMENTATION, RPM, COMPLETION, HELP],
     notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
     help_hidden: false,
 };

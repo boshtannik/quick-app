@@ -170,13 +170,14 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   (`crates/quick-ui-bridge`).
 - [x] Add HTML/CSS/JS client matching the monochrome Quick UI look and input
   model (`web/`, launched with `./do web [--port PORT]`).
+- [x] Add server-rendered ANSI terminal client (`./do tui`, telnet/raw TCP,
+  editor/caret, picker overlays, back dot, menu history, NAWS resize).
 - [ ] Extract transport/session/frontend traits and add loopback/TCP adapters.
 - [ ] Implement bounded pre-rendered display-list mode for embedded UART client.
 - [ ] Add MQTT bridge (shared protocol over MQTT topics/payloads).
 - [ ] Add MODBUS bridge (shared protocol over MODBUS register/coil mapping).
 - [ ] Add native Windows and macOS frontends.
 - [ ] Add Android and iOS frontend adapters.
-- [ ] Add CLI frontend adapter.
 - [ ] Add bridge conformance test suite/feature contract reporting with
   back-propagated bridge-completeness progress.
 - [ ] Replace Slint/FemtoVG preview with own Rust renderer.

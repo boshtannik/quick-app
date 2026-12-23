@@ -2865,11 +2865,20 @@ dependencies = [
  "quick-ui-compiler",
  "serde",
  "serde_json",
+ "unicode-width",
 ]
 
 [[package]]
 name = "quick-ui-compiler"
 version = "0.1.0"
+
+[[package]]
+name = "quick-ui-tui"
+version = "0.5.0"
+dependencies = [
+ "quick-ui-bridge",
+ "quick-ui-compiler",
+]
 
 [[package]]
 name = "quick-ui-web"

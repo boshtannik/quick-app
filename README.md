@@ -59,6 +59,7 @@ cd sailfish-quick-ui-template
 
 ./do dev        # run on PC
 ./do web        # serve the same example through the HTML client bridge
+./do tui        # serve server-rendered ANSI terminal UI over telnet/raw TCP
 ./do check      # backend + compiler + bridge tests and workspace checks
 ./do rpm build  # build the aarch64 RPM
 ./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
@@ -91,6 +92,30 @@ The prototype implements the semantic bridge mode from `ARCHITECTURE.md`:
   theme, history, sound cues), and the HTTP server.
 - `web/` contains the HTML/CSS/JS client renderer (no framework/build step).
 - `crates/quick-ui-web` launches the example program from `ui/screens/main.qui`.
+
+### ANSI terminal client bridge
+
+`./do tui [--listen HOST:PORT] [--size COLSxROWS] [--raw]` serves the same
+example through a **server-rendered terminal UI**. The server owns rendering
+and the bridge state; a plain terminal is the client:
+
+```sh
+./do tui                              # telnet mode on 127.0.0.1:7001
+telnet 127.0.0.1 7001                 # from another terminal
+
+./do tui --raw --listen 127.0.0.1:7001
+stty raw -echo; nc 127.0.0.1 7001; stty sane   # raw TCP mode
+```
+
+It uses the same Quick UI monochrome look in character cells: reverse-video
+selected rows, right-aligned titles, ON/OFF toggles, `[###---]` sliders and
+progress bars, input editing with a caret, submenu dots, chooser overlays,
+time/date/color pickers, back dot, and menu history. Keys match the native PC
+controls (arrows or `h/j/k/l`, Enter/Right/`l` good, Esc/Left/Backspace/`h`
+bad, Esc leaves editing). Telnet mode negotiates echo/suppress-go-ahead and
+NAWS window resizing; raw mode is for `nc`/`socat`/serial-style clients.
+Only changed terminal lines are redrawn. Sound cues are not played by the
+terminal client.
 
 ### Shell completion
 
@@ -227,6 +252,8 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   machine and HTTP server for the HTML client.
 - `crates/quick-ui-web` — `./do web` launcher compiling `ui/screens/main.qui`
   for the HTML client.
+- `crates/quick-ui-tui` — `./do tui` launcher; the ANSI renderer, input/editor
+  decoding and telnet/raw TCP server live in `crates/quick-ui-bridge`.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.
