@@ -17,6 +17,27 @@ GTA V-like look, a line-based declarative UI language with no curly braces,
 compile-time validated UI definitions, generated typed Rust bindings, procedural
 sounds, and Sailfish vibration support.
 
+## One app. Any screen.
+
+> **Build your app once — then choose the backend that renders its UI for each end user.**
+
+Write the application logic once in Rust and describe the interface once in `.qui`. The same menus, callbacks, monochrome look, and swipe/keyboard interactions can reach users through different frontend bridges:
+
+**Supported backends today**
+
+- **Native Sailfish OS** — `./do rpm deploy`
+- **Native Linux / PC** — `./do dev`
+- **Web browser (HTML client)** — `./do web`
+- **Terminal (server-rendered ANSI over telnet / raw TCP)** — `./do tui`
+
+**Planned backends**
+
+- **Embedded devices:** UART, MQTT, MODBUS
+- **Mobile:** iOS, Android
+- **Desktop:** native Windows, native macOS
+
+One application core, one UI description, your choice of frontend.
+
 ## Screenshots
 
 <p align="center">

@@ -549,3 +549,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   of Sailfish OS, native PC (`./do dev`), HTML browser (`./do web`) and
   server-rendered ANSI terminal (`./do tui`) views; added a Screenshots section
   near the top of `README.md`.
+
+- Added a "One app. Any screen." section near the top of `README.md` stating
+  that developers build the app once and choose the rendering backend/client
+  for each end user, with supported backends today (Sailfish OS, native
+  Linux/PC, web HTML, ANSI terminal) and planned backends (UART/MQTT/MODBUS,
+  iOS/Android, Windows/macOS) listed.
+- Added GitHub remote `origin` for `boshtannik/quick-app` and pushed master.
