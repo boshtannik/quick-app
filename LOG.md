@@ -519,3 +519,9 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Verified in Playwright Firefox: main/playground/inverted screenshots, keyboard
   and pointer swipes, input editing with Backspace/LeftArrow/Escape, chooser
   selection, multi toggle, pickers, back navigation, and zero page errors.
+
+- Documented the platform promise and bridge roadmap in `README.md` and
+  `ARCHITECTURE.md` (native/web/Sailfish done or prototyped; UART/MQTT/MODBUS,
+  iOS/Android, Windows/macOS planned; conformance tests as progress
+  back-propagation for AI/developers). Noted that Quick App itself is not
+  published yet; only the Sailfish template v0.5.0 is published.

@@ -172,5 +172,13 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   model (`web/`, launched with `./do web [--port PORT]`).
 - [ ] Extract transport/session/frontend traits and add loopback/TCP adapters.
 - [ ] Implement bounded pre-rendered display-list mode for embedded UART client.
-- [ ] Add CLI and embedded client adapters.
+- [ ] Add MQTT bridge (shared protocol over MQTT topics/payloads).
+- [ ] Add MODBUS bridge (shared protocol over MODBUS register/coil mapping).
+- [ ] Add native Windows and macOS frontends.
+- [ ] Add Android and iOS frontend adapters.
+- [ ] Add CLI frontend adapter.
+- [ ] Add bridge conformance test suite/feature contract reporting with
+  back-propagated bridge-completeness progress.
 - [ ] Replace Slint/FemtoVG preview with own Rust renderer.
+- Note: the new Quick App bridge release is not published yet; only the
+  Sailfish OS template v0.5.0 is published.

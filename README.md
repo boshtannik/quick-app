@@ -1,11 +1,13 @@
 # Quick UI
 
 > **Quick App fork:** this tree is the `quick-app` fork of the Quick UI
-> template, starting the migration toward transport-agnostic and
-> frontend-agnostic application bridges (native, web, mobile, embedded/UART,
-> CLI). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the planned architecture.
-> The current app, `.qui` tooling and `./do` commands are inherited from the
-> Quick UI baseline until those layers are implemented.
+> template, moving toward transport-agnostic and frontend-agnostic application
+> bridges (native, web, mobile, embedded, CLI). See
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for the architecture and platform
+> promise. The new Quick App bridge release is **not published yet**; only the
+> Sailfish OS template (`v0.5.0`) has been published so far. The native
+> baseline and `./do` tooling come from Quick UI; the HTML client bridge
+> prototype (`./do web`) is implemented in this fork.
 
 A tiny swipe-first UI framework and template for Sailfish OS and PC, shipped
 with a sample app called **Qui example**.
@@ -14,6 +16,33 @@ Quick UI is built for fast, one-finger, menu-style interfaces: a monochrome
 GTA V-like look, a line-based declarative UI language with no curly braces,
 compile-time validated UI definitions, generated typed Rust bindings, procedural
 sounds, and Sailfish vibration support.
+
+## The Quick App promise
+
+The goal is simple: **build a Rust core and describe the UI in `.qui` files;
+the framework handles the rest.** The same application should be accessible
+from whichever client/platform fits:
+
+```sh
+./do dev          # run natively on PC (native Linux done)
+./do rpm deploy   # run natively on Sailfish OS (done; template published)
+./do web          # build/serve the web frontend and print its address (done prototype)
+```
+
+Planned bridges after the current prototype include:
+
+- embedded devices via **UART**, **MQTT**, and **MODBUS**;
+- mobile devices: **iOS**, **Android**, **Sailfish OS** (done);
+- **web interface** (done prototype), **native Linux** (done);
+- **native Windows** and **native macOS**.
+
+The framework is intended to be self-complete and well structured so that
+adding a bridge to a new platform is a matter of guided work (for example a
+few prompts to an AI plus the framework's conformance tests). Framework tests
+check whether a target backend implements the features defined by Qui
+Framework; that gives developers and AI a clear, back-propagated view of bridge
+completeness. The component set is intentionally compact, so each bridge has a
+bounded and measurable implementation scope.
 
 ## Who is it for?
 

@@ -412,3 +412,53 @@ Quick App starts as a fork of the Quick UI template and keeps its conventions:
 The architectural addition is the **bridge + shared protocol boundary**, plus
 the ability to serve both semantic and pre-rendered clients on any device and
 transport.
+
+## 13. Platform promise and bridge roadmap
+
+### 13.1 The developer promise
+
+The intended developer workflow is intentionally small: **write the core in
+Rust and describe the UI in `.qui` files; the framework handles the rest.**
+Target projects should expose the same UI through commands such as:
+
+```sh
+./do dev          # run natively on PC (native Linux: done)
+./do rpm deploy   # run natively on Sailfish OS (done in the published template)
+./do web          # build/serve the web frontend and print the connection address
+```
+
+The new Quick App bridge version is **not published yet**; the only published
+release so far is the Sailfish OS template (`v0.5.0`). The HTML bridge (`./do
+web`) is the current prototype in this fork.
+
+### 13.2 Bridge roadmap
+
+| Target | Command / transport | Current status |
+|---|---|---|
+| Sailfish OS native | `./do rpm deploy` / Sailfish template | done (published template) |
+| Native Linux / PC | `./do dev` | done (native baseline) |
+| Web browser | `./do web` / HTTP semantic bridge + HTML | done prototype |
+| Embedded via UART | framed serial / pre-rendered display list | planned |
+| Embedded via MQTT | MQTT topics/payloads using shared protocol | planned |
+| Embedded via MODBUS | MODBUS register/coil mapping or framed payload | planned |
+| Mobile iOS | native iOS frontend adapter | planned |
+| Mobile Android | native Android frontend adapter | planned |
+| Native Windows | native Windows frontend adapter | planned |
+| Native macOS | native macOS frontend adapter | planned |
+
+Any platform that can exchange the shared typed protocol and run (or host) a
+frontend adapter can become a client. Capable clients use semantic mode;
+resource-constrained embedded clients can use pre-rendered display-list mode
+with only a small interpreter and input scanner.
+
+### 13.3 Bridge conformance tests and progress back-propagation
+
+The framework is designed to be self-complete: components and protocol
+features are defined once, and each bridge is checked against the same feature
+contract. Bridge conformance tests are intended to verify whether a target
+backend implements the features defined by Qui Framework. When a bridge is
+added — by a developer or with AI assistance — failing conformance tests show
+exactly which capabilities are missing or incomplete, giving both developer
+and AI a measurable progress signal that back-propagates through the framework
+tests. Because the component set is compact, the remaining work for a bridge
+is bounded and explainable rather than open-ended.
