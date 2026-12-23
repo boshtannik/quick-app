@@ -48,9 +48,9 @@ One application core, one UI description, your choice of frontend.
 <p align="center"><em>The monochrome swipe-only menu on Sailfish OS and natively on PC with <code>./do dev</code>.</em></p>
 
 <p align="center">
-  <img src="screenshots/html-client.png" alt="Quick UI HTML client via ./do web" width="480">
+  <img src="screenshots/web-client.png" alt="Quick UI HTML client in the browser via ./do web" width="480">
   &nbsp;&nbsp;
-  <img src="screenshots/tui-playground.png" alt="Server-rendered ANSI terminal client via ./do tui" width="480">
+  <img src="screenshots/tui-client.png" alt="Server-rendered ANSI terminal client via ./do tui and telnet" width="480">
 </p>
 <p align="center"><em>The same template through the HTML client bridge (<code>./do web</code>) and the server-rendered ANSI terminal bridge (<code>./do tui</code>).</em></p>
 

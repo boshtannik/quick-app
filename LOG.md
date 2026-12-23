@@ -556,3 +556,7 @@ cursor-at-end, dots/navigation, and audio is still pending.
   Linux/PC, web HTML, ANSI terminal) and planned backends (UART/MQTT/MODBUS,
   iOS/Android, Windows/macOS) listed.
 - Added GitHub remote `origin` for `boshtannik/quick-app` and pushed master.
+
+- Updated README screenshot references to the renewed captures
+  (`screenshots/web-client.png` and `screenshots/tui-client.png`) and removed
+  the replaced `html-client.png` / `tui-playground.png` files.
