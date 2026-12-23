@@ -17,6 +17,22 @@ GTA V-like look, a line-based declarative UI language with no curly braces,
 compile-time validated UI definitions, generated typed Rust bindings, procedural
 sounds, and Sailfish vibration support.
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/sailfish-main.png" alt="Quick UI on Sailfish OS" width="190">
+  &nbsp;&nbsp;
+  <img src="screenshots/native-pc.png" alt="Quick UI on native PC via ./do dev" width="520">
+</p>
+<p align="center"><em>The monochrome swipe-only menu on Sailfish OS and natively on PC with <code>./do dev</code>.</em></p>
+
+<p align="center">
+  <img src="screenshots/html-client.png" alt="Quick UI HTML client via ./do web" width="480">
+  &nbsp;&nbsp;
+  <img src="screenshots/tui-playground.png" alt="Server-rendered ANSI terminal client via ./do tui" width="480">
+</p>
+<p align="center"><em>The same template through the HTML client bridge (<code>./do web</code>) and the server-rendered ANSI terminal bridge (<code>./do tui</code>).</em></p>
+
 ## The Quick App promise
 
 The goal is simple: **build a Rust core and describe the UI in `.qui` files;

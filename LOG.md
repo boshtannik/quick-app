@@ -544,3 +544,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
   editing `Bob` -> `BXo`, submenu/back dot, overlays) and real `telnet` pty
   with 90x28 NAWS resize; tests pass: 13 bridge + 1 web + 1 tui + backend/
   compiler suites.
+
+- Added `screenshots/` to the repository with renamed, README-embedded captures
+  of Sailfish OS, native PC (`./do dev`), HTML browser (`./do web`) and
+  server-rendered ANSI terminal (`./do tui`) views; added a Screenshots section
+  near the top of `README.md`.
