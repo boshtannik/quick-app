@@ -567,7 +567,26 @@ fn main_run() -> Result<(), String> {
             )?;
             cargo(
                 &project_root(),
+                &["test", "-p", "quick-ui-bridge", "-p", "quick-ui-web"],
+                None,
+                dry,
+            )?;
+            cargo(
+                &project_root(),
                 &["check", "--workspace", "--all-targets"],
+                None,
+                dry,
+            )
+        }
+        "web" => {
+            let port = option_spec(rest, &cli::PORT).unwrap_or_else(|| "8080".to_string());
+            let port = port.as_str();
+            cargo(
+                &project_root(),
+                &[
+                    "run", "--package", "quick-ui-web", "--bin", "quick-ui-web", "--",
+                    "--port", port,
+                ],
                 None,
                 dry,
             )

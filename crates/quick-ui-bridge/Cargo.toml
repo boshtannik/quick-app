@@ -1,0 +1,11 @@
+[package]
+name = "quick-ui-bridge"
+version = "0.5.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+quick-ui-compiler = { path = "../quick-ui-compiler" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

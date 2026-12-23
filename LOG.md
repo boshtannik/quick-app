@@ -499,3 +499,23 @@ cursor-at-end, dots/navigation, and audio is still pending.
   migration stages and open design questions.
 - Added a fork note and architecture link to `README.md`; tracked planned
   bridge milestones in `TODO.md`.
+
+## 2026-12-23 — semantic HTML client bridge (`./do web`)
+
+- Added `crates/quick-ui-bridge` with shared JSON protocol types
+  (`protocol.rs`), a toolkit-agnostic menu session state machine mirroring the
+  generated Slint behaviour (`session.rs`), and a small synchronous HTTP server
+  (`server.rs`) serving state/actions/assets and the embedded web frontend.
+- Added `web/index.html`, `web/style.css`, `web/app.js`: framework-free HTML
+  client that reproduces the Quick UI monochrome metrics/colors, selected
+  inversion, swipe/hold-drag gestures, PC keyboard/vim keys, inputs, choosers,
+  time/date/color pickers with acceleration/calm return, submenu history,
+  back dot, centered selected row, and WebAudio sound cues.
+- Added `crates/quick-ui-web` binary and `./do web [--port PORT]` command
+  (auto-completed via the shared CLI definition). Quit action stops the bridge.
+- Added bridge/session tests (selection/theme, input editing/truncation,
+  submenu/choice/multi/history, time/date/color acceleration, quit/sound
+  settings) and launcher port parsing tests; `./do check` now runs them.
+- Verified in Playwright Firefox: main/playground/inverted screenshots, keyboard
+  and pointer swipes, input editing with Backspace/LeftArrow/Escape, chooser
+  selection, multi toggle, pickers, back navigation, and zero page errors.

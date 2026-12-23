@@ -29,7 +29,8 @@ git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
 cd sailfish-quick-ui-template
 
 ./do dev        # run on PC
-./do check      # backend + compiler tests and workspace checks
+./do web        # serve the same example through the HTML client bridge
+./do check      # backend + compiler + bridge tests and workspace checks
 ./do rpm build  # build the aarch64 RPM
 ./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
 ./do documentation show  # browse the .qui component reference in less
@@ -46,6 +47,21 @@ for searching/navigation; when piped/non-terminal it prints Markdown instead.
 No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when
 `--sshlogin` and `--sshpass` are given.
+
+### HTML client bridge
+
+`./do web [--port PORT]` starts a local HTTP bridge on `http://127.0.0.1:8080`
+and serves the example template through a browser client. It uses the same
+`.qui` menus, callbacks, monochrome look, swipe/pointer gestures, and PC keys
+as the native Slint app; sounds play from the generated WAV assets and the
+Quit action stops the bridge.
+
+The prototype implements the semantic bridge mode from `ARCHITECTURE.md`:
+- `crates/quick-ui-bridge` owns the shared JSON protocol types, menu/session
+  state machine (selection, editing, pickers with acceleration/calm return,
+  theme, history, sound cues), and the HTTP server.
+- `web/` contains the HTML/CSS/JS client renderer (no framework/build step).
+- `crates/quick-ui-web` launches the example program from `ui/screens/main.qui`.
 
 ### Shell completion
 
@@ -178,6 +194,12 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   for validation metadata and `./do documentation show`.
 - `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
   vibration.
+- `crates/quick-ui-bridge` — semantic bridge protocol, menu session state
+  machine and HTTP server for the HTML client.
+- `crates/quick-ui-web` — `./do web` launcher compiling `ui/screens/main.qui`
+  for the HTML client.
+- `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
+  look and input model.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.
 - `ARCHITECTURE.md` — planned Quick App bridge/protocol architecture.
 - `TODO.md`, `PLAN.md`, `LOG.md` — development tracker and design history.

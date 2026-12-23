@@ -2859,8 +2859,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-ui-bridge"
+version = "0.5.0"
+dependencies = [
+ "quick-ui-compiler",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quick-ui-compiler"
 version = "0.1.0"
+
+[[package]]
+name = "quick-ui-web"
+version = "0.5.0"
+dependencies = [
+ "quick-ui-bridge",
+ "quick-ui-compiler",
+]
 
 [[package]]
 name = "quote"

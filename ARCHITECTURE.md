@@ -1,10 +1,13 @@
 # Quick App Architecture
 
-**Status:** planning / design phase. This document records how the `quick-app`
-fork of the Quick UI template is intended to evolve. The forked application,
-`.qui` compiler, components, test suite, and `./do` tooling are still the
-Quick UI baseline; the bridge/protocol layers described below are not
-implemented yet.
+**Status:** first bridge prototype implemented. This document records how the
+`quick-app` fork of the Quick UI template is evolving. The forked application,
+`.qui` compiler, components, test suite, and `./do` tooling remain the Quick UI
+baseline, and the first **semantic bridge + HTML client** is now implemented:
+`crates/quick-ui-bridge` (JSON protocol, session state machine, HTTP server),
+`crates/quick-ui-web` (`./do web`), and `web/` (framework-free HTML/CSS/JS
+frontend). Pre-rendered/display-list mode, TCP/UART transports, and the other
+client adapters remain planned.
 
 ## 1. Vision
 
@@ -359,20 +362,23 @@ The client never needs to know `.qui` or the GUI library.
 
 1. **Fork baseline** (done): copy Quick UI template into `quick-app`; keep
    existing `.qui`, compiler, sample app, tests, and `./do` tooling working.
-2. **Define protocol crate:** extract stable shared message/action/capability
-   types, with codec tests and bounded decoding.
-3. **Bridge traits + loopback:** introduce transport/session/frontend traits
-   and an in-process adapter; make the native app use the same action path as
-   a client would.
-4. **TCP/HTTP/WebSocket adapters:** add framed TCP and request/stream HTTP
-   adapters, plus a small Rust/CLI test client.
-5. **Pre-rendered display list:** implement a minimal command set and a
+2. **First semantic bridge + HTML client** (done prototype): shared JSON
+   protocol types and normalized actions in `quick-ui-bridge`, Rust menu
+   session state machine, HTTP server, and matching HTML/CSS/JS frontend via
+   `./do web`.
+3. **Extract general protocol/session traits:** move from the HTTP-specific
+   prototype to the transport/frontend traits and capability negotiation.
+4. **Loopback/native path:** make the native app use the same action/state path
+   as a client.
+5. **TCP/HTTP/WebSocket adapters:** add framed TCP and stream adapters plus a
+   small Rust/CLI test client.
+6. **Pre-rendered display list:** implement a minimal command set and a
    renderer that can emit it; add a mock/UART-friendly client.
-6. **Embedded UART demo/test:** simulate a serial MCU display with bounded
+7. **Embedded UART demo/test:** simulate a serial MCU display with bounded
    buffers, CRC, reconnect/resync, and action input.
-7. **HTML/additional clients:** generated schema or JSON/WS frontend; optional
-   WASM client later.
-8. **Own renderer migration:** replace Slint/FemtoVG dependence with Quick
+8. **Additional clients:** generated schema or JSON/WS frontend (already
+   prototyped in HTML); optional WASM client later; Android/iOS adapters.
+9. **Own renderer migration:** replace Slint/FemtoVG dependence with Quick
    App's own Rust renderer and remove the Slint preview limitation.
 
 ## 11. Open questions to settle

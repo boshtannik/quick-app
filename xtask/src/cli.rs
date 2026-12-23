@@ -103,6 +103,15 @@ pub const BIN: OptionSpec = OptionSpec {
     help: "override binary name (default quick-ui)",
 };
 
+pub const PORT: OptionSpec = OptionSpec {
+    long: "--port",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "PORT",
+    help: "HTTP port for the HTML client bridge (default 8080)",
+};
+
 pub const SSHLOGIN: OptionSpec = OptionSpec {
     long: "--sshlogin",
     short: None,
@@ -125,6 +134,10 @@ const ROOT_HELP_GROUPS: &[HelpOptionGroup] = &[
     HelpOptionGroup {
         label: "dev options",
         options: &[BACKEND],
+    },
+    HelpOptionGroup {
+        label: "web options",
+        options: &[PORT],
     },
     HelpOptionGroup {
         label: "rpm deploy options",
@@ -181,6 +194,17 @@ const DEV: CommandSpec = CommandSpec {
     usage: " [--backend NAME]",
     help: "build + run the app on PC (sdl2 default)",
     options: &[BACKEND, BIN, DRY_RUN],
+    arguments: &[],
+    subcommands: &[],
+    notes: "",
+    help_hidden: false,
+};
+
+const WEB: CommandSpec = CommandSpec {
+    name: "web",
+    usage: " [--port PORT]",
+    help: "serve the example template through the HTML client bridge",
+    options: &[PORT],
     arguments: &[],
     subcommands: &[],
     notes: "",
@@ -307,7 +331,7 @@ pub const ROOT: CommandSpec = CommandSpec {
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, DOCUMENTATION, RPM, COMPLETION, HELP],
+    subcommands: &[CHECK, DEV, WEB, DOCUMENTATION, RPM, COMPLETION, HELP],
     notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
     help_hidden: false,
 };

@@ -164,8 +164,13 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 - [x] Document the transport-agnostic / frontend-agnostic architecture in
   `ARCHITECTURE.md` (shared Rust protocol types, bridge traits, semantic and
   pre-rendered display-list modes, UART/TCP/HTTP transports, safety model).
-- [ ] Implement shared `quick-app-protocol` typed messages and codecs.
-- [ ] Implement bridge traits with in-process loopback first, then TCP/HTTP.
+- [x] Implement shared typed bridge messages/actions and JSON codec
+  (`crates/quick-ui-bridge/src/protocol.rs`).
+- [x] Implement semantic bridge session state machine and HTTP server
+  (`crates/quick-ui-bridge`).
+- [x] Add HTML/CSS/JS client matching the monochrome Quick UI look and input
+  model (`web/`, launched with `./do web [--port PORT]`).
+- [ ] Extract transport/session/frontend traits and add loopback/TCP adapters.
 - [ ] Implement bounded pre-rendered display-list mode for embedded UART client.
-- [ ] Add web/HTML/CLI and embedded client adapters.
+- [ ] Add CLI and embedded client adapters.
 - [ ] Replace Slint/FemtoVG preview with own Rust renderer.
