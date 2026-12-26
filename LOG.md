@@ -695,3 +695,13 @@ cursor-at-end, dots/navigation, and audio is still pending.
   with pinned dependencies. Documented the bundled font/generator.
 - Restyled the focused active slider to use the same muted track plus active
   line as normal slider rows instead of a bordered track.
+
+## 2026-12-26 — backend-neutral NativeHost boundary
+
+- Split `quick-ui-renderer` into a backend-neutral `native.rs` (input/edit/IME
+  loop, swipe recognition, frame pacing, platform sync, `NativeHost` trait and
+  `run_with_host`) and an SDL2-specific `sdl.rs` (`SdlHost` implementing
+  `NativeHost` with SDL2 window/events/canvas/glyph textures).
+- Preserved `run_native`/`run_with_session` wrappers for the template binary;
+  added a mock-host test proving the loop works without SDL2 and documented
+  how a Wayland/framebuffer/mobile host can replace SDL2.

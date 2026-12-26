@@ -1,19 +1,16 @@
-//! SDL2-native window, input loop and canvas.
+//! SDL2 window, input and canvas backend implementing [`NativeHost`].
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::time::Duration;
 
-use quick_app_core::VibrationStrength as CoreVibrationStrength;
-use quick_ui_bridge::{ClientAction, ItemState, Session, SoundName, UiState};
+use quick_ui_bridge::{Session, UiState};
 use quick_ui_compiler::Program;
-use quick_ui_platform::audio::{self, Sound};
-use quick_ui_platform::feedback::{self, VibrationStrength};
-use quick_ui_platform::ime::{ImeEvent, ImeInputType, ImeKey, ImeProperties, MaliitBridge};
 
 use crate::canvas::{Canvas, Color, Rect, TextAlign};
 use crate::draw::{draw_ui_with_caret, Caret};
 use crate::font;
+use crate::native::{self, NativeEvent, NativeHost, NativeKey, NativeOptions};
 
 type SdlWindow = c_void;
 type SdlRenderer = c_void;
@@ -66,8 +63,7 @@ const SDL_SCANCODE_DOWN: i32 = 81;
 const SDL_SCANCODE_UP: i32 = 82;
 const SDL_SCANCODE_HOME: i32 = 74;
 
-const SWIPE_STEP: f32 = 24.0;
-const POLL_DELAY_MS: u32 = 16;
+const WINDOW_ICON_BMP: &[u8] = include_bytes!("../../../assets/icons/quick-ui.bmp");
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -192,12 +188,29 @@ extern "C" {
     fn SDL_Quit();
     fn SDL_GetError() -> *const c_char;
     fn SDL_SetHint(name: *const c_char, value: *const c_char) -> c_int;
-    fn SDL_CreateWindow(title: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int, flags: u32) -> *mut SdlWindow;
+    fn SDL_CreateWindow(
+        title: *const c_char,
+        x: c_int,
+        y: c_int,
+        w: c_int,
+        h: c_int,
+        flags: u32,
+    ) -> *mut SdlWindow;
     fn SDL_DestroyWindow(window: *mut SdlWindow);
-    fn SDL_CreateRenderer(window: *mut SdlWindow, index: c_int, flags: u32) -> *mut SdlRenderer;
+    fn SDL_CreateRenderer(
+        window: *mut SdlWindow,
+        index: c_int,
+        flags: u32,
+    ) -> *mut SdlRenderer;
     fn SDL_DestroyRenderer(renderer: *mut SdlRenderer);
     fn SDL_SetRenderDrawBlendMode(renderer: *mut SdlRenderer, blend_mode: c_int) -> c_int;
-    fn SDL_SetRenderDrawColor(renderer: *mut SdlRenderer, r: u8, g: u8, b: u8, a: u8) -> c_int;
+    fn SDL_SetRenderDrawColor(
+        renderer: *mut SdlRenderer,
+        r: u8,
+        g: u8,
+        b: u8,
+        a: u8,
+    ) -> c_int;
     fn SDL_RenderClear(renderer: *mut SdlRenderer) -> c_int;
     fn SDL_RenderFillRect(renderer: *mut SdlRenderer, rect: *const SdlRect) -> c_int;
     fn SDL_RenderCopy(
@@ -231,8 +244,6 @@ extern "C" {
     ) -> c_int;
 }
 
-const WINDOW_ICON_BMP: &[u8] = include_bytes!("../../../assets/icons/quick-ui.bmp");
-
 fn sdl_error(prefix: &str) -> String {
     unsafe {
         let pointer = SDL_GetError();
@@ -248,54 +259,33 @@ unsafe fn cast_event<T: Copy>(event: &SdlEvent) -> T {
     *(&*event as *const SdlEvent as *const T)
 }
 
-fn map_sound(name: SoundName) -> Sound {
-    match name {
-        SoundName::Select => Sound::Select,
-        SoundName::GoodAction => Sound::GoodAction,
-        SoundName::BadAction => Sound::BadAction,
-        SoundName::Error => Sound::Error,
-    }
-}
-
-fn map_vibration_strength(strength: CoreVibrationStrength) -> VibrationStrength {
-    match strength {
-        CoreVibrationStrength::Weak => VibrationStrength::Weak,
-        CoreVibrationStrength::Normal => VibrationStrength::Normal,
-        CoreVibrationStrength::Strong => VibrationStrength::Strong,
-    }
-}
-
-fn sync_platform(session: &Session) {
-    let core = session.core();
-    audio::set_enabled(core.sound_enabled());
-    audio::set_volume(core.sound_volume() as f32);
-    feedback::set_enabled(core.vibration_enabled());
-    feedback::set_strength(map_vibration_strength(core.vibration_strength()));
-}
-
-#[derive(Clone, Debug)]
-pub struct NativeOptions {
-    pub title: String,
-    pub width: u32,
-    pub height: u32,
-    /// Integer device scale factor (1 on desktop, 3 on Sailfish phones).
-    pub scale: u32,
-}
-
-impl Default for NativeOptions {
-    fn default() -> Self {
-        Self {
-            title: "Quick App".to_string(),
-            width: 480,
-            height: 800,
-            scale: 1,
-        }
-    }
-}
-
 fn logical_size(width: i32, height: i32, scale: u32) -> (i32, i32) {
     let scale = scale.max(1) as i32;
     ((width / scale).max(1), (height / scale).max(1))
+}
+
+fn map_scancode(scancode: i32) -> Option<NativeKey> {
+    match scancode {
+        SDL_SCANCODE_RETURN => Some(NativeKey::Return),
+        SDL_SCANCODE_ESCAPE => Some(NativeKey::Escape),
+        SDL_SCANCODE_BACKSPACE => Some(NativeKey::Backspace),
+        SDL_SCANCODE_DELETE => Some(NativeKey::Delete),
+        SDL_SCANCODE_HOME => Some(NativeKey::Home),
+        SDL_SCANCODE_END => Some(NativeKey::End),
+        SDL_SCANCODE_LEFT => Some(NativeKey::Left),
+        SDL_SCANCODE_RIGHT => Some(NativeKey::Right),
+        SDL_SCANCODE_UP => Some(NativeKey::Up),
+        SDL_SCANCODE_DOWN => Some(NativeKey::Down),
+        SDL_SCANCODE_A => Some(NativeKey::Character('a')),
+        SDL_SCANCODE_D => Some(NativeKey::Character('d')),
+        SDL_SCANCODE_H => Some(NativeKey::Character('h')),
+        SDL_SCANCODE_J => Some(NativeKey::Character('j')),
+        SDL_SCANCODE_K => Some(NativeKey::Character('k')),
+        SDL_SCANCODE_L => Some(NativeKey::Character('l')),
+        SDL_SCANCODE_S => Some(NativeKey::Character('s')),
+        SDL_SCANCODE_W => Some(NativeKey::Character('w')),
+        _ => None,
+    }
 }
 
 struct SdlContext {
@@ -448,12 +438,6 @@ impl GlyphCache {
     }
 }
 
-impl Drop for GlyphCache {
-    fn drop(&mut self) {
-        self.clear();
-    }
-}
-
 struct SdlCanvas<'a> {
     renderer: &'a mut SdlRenderer,
     scale: i32,
@@ -522,12 +506,7 @@ impl Canvas for SdlCanvas<'_> {
                             w: (glyph.width as f32 * glyph_scale).round().max(1.0) as i32,
                             h: (glyph.height as f32 * glyph_scale).round().max(1.0) as i32,
                         };
-                        SDL_RenderCopy(
-                            self.renderer,
-                            glyph.texture,
-                            std::ptr::null(),
-                            &dest,
-                        );
+                        SDL_RenderCopy(self.renderer, glyph.texture, std::ptr::null(), &dest);
                     }
                 }
             }
@@ -536,571 +515,182 @@ impl Canvas for SdlCanvas<'_> {
     }
 }
 
-#[derive(Default)]
-struct Swipe {
-    tracking: bool,
-    horizontal: bool,
-    vertical: bool,
-    start_x: f32,
-    start_y: f32,
-    last_steps: i32,
+struct SdlHost {
+    context: SdlContext,
+    glyphs: GlyphCache,
+    physical_width: i32,
+    physical_height: i32,
+    scale: u32,
 }
 
-impl Swipe {
-    fn down(&mut self, x: f32, y: f32) {
-        self.tracking = true;
-        self.horizontal = false;
-        self.vertical = false;
-        self.start_x = x;
-        self.start_y = y;
-        self.last_steps = 0;
-    }
-
-    fn movement(&mut self, x: f32, y: f32, actions: &mut Vec<ClientAction>) {
-        if !self.tracking {
-            return;
-        }
-        let dx = x - self.start_x;
-        let dy = y - self.start_y;
-        if !self.horizontal && !self.vertical {
-            if dx.abs() >= SWIPE_STEP || dy.abs() >= SWIPE_STEP {
-                if dx.abs() >= dy.abs() {
-                    self.horizontal = true;
-                } else {
-                    self.vertical = true;
-                }
-            }
-        }
-        if self.vertical {
-            let magnitude = (dy.abs() / SWIPE_STEP).floor() as i32;
-            let signed = if dy >= 0.0 { magnitude } else { -magnitude };
-            if signed != self.last_steps {
-                actions.push(ClientAction::SelectBy {
-                    delta: signed - self.last_steps,
-                });
-                self.last_steps = signed;
-            }
-        }
-    }
-
-    fn up(&mut self, x: f32, y: f32, actions: &mut Vec<ClientAction>) {
-        if !self.tracking {
-            return;
-        }
-        self.tracking = false;
-        if self.horizontal {
-            let dx = x - self.start_x;
-            if dx.abs() >= SWIPE_STEP {
-                actions.push(if dx > 0.0 {
-                    ClientAction::Good
-                } else {
-                    ClientAction::Bad
-                });
-            }
-        }
-        let _ = y;
-    }
-}
-
-fn input_text<'a>(state: &'a UiState, id: &str) -> Option<&'a str> {
-    state.items.iter().find_map(|item| match item {
-        ItemState::Input {
-            id: item_id, text, ..
-        } if item_id == id => Some(text.as_str()),
-        _ => None,
-    })
-}
-
-#[derive(Clone, Debug)]
-struct Editor {
-    id: String,
-    text: String,
-    cursor: usize,
-    numeric: bool,
-    multiline: bool,
-}
-
-impl Editor {
-    fn from_state(state: &UiState, id: &str) -> Option<Self> {
-        state.items.iter().find_map(|item| match item {
-            ItemState::Input {
-                id: item_id,
-                text,
-                numeric,
-                multiline,
-                ..
-            } if item_id == id => Some(Self {
-                id: id.to_string(),
-                cursor: text.len(),
-                text: text.clone(),
-                numeric: *numeric,
-                multiline: *multiline,
-            }),
-            _ => None,
+impl SdlHost {
+    fn new(options: &NativeOptions) -> Result<Self, String> {
+        let context = SdlContext::new(options)?;
+        let glyphs = GlyphCache::new(context.renderer);
+        Ok(Self {
+            context,
+            glyphs,
+            physical_width: options.width as i32,
+            physical_height: options.height as i32,
+            scale: options.scale.max(1),
         })
     }
+}
 
-    fn clamp_cursor(&mut self) {
-        self.cursor = self.cursor.min(self.text.len());
-        while self.cursor > 0 && !self.text.is_char_boundary(self.cursor) {
-            self.cursor -= 1;
-        }
-    }
-
-    fn insert(&mut self, text: &str) -> bool {
-        let value: String = if self.numeric {
-            text.chars().filter(|ch| ch.is_ascii_digit()).collect()
-        } else {
-            text.to_string()
-        };
-        if value.is_empty() {
-            return false;
-        }
-        self.text.insert_str(self.cursor, &value);
-        self.cursor += value.len();
-        true
-    }
-
-    fn backspace(&mut self) -> bool {
-        if self.cursor == 0 {
-            return false;
-        }
-        let previous = self.text[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map(|(index, _)| index)
-            .unwrap_or(0);
-        self.text.replace_range(previous..self.cursor, "");
-        self.cursor = previous;
-        true
-    }
-
-    fn delete(&mut self) -> bool {
-        if self.cursor >= self.text.len() {
-            return false;
-        }
-        let next = self.text[self.cursor..]
-            .char_indices()
-            .nth(1)
-            .map(|(index, _)| self.cursor + index)
-            .unwrap_or(self.text.len());
-        self.text.replace_range(self.cursor..next, "");
-        true
-    }
-
-    fn move_left(&mut self) {
-        if self.cursor == 0 {
-            return;
-        }
-        self.cursor = self.text[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map(|(index, _)| index)
-            .unwrap_or(0);
-    }
-
-    fn move_right(&mut self) {
-        if self.cursor >= self.text.len() {
-            return;
-        }
-        self.cursor = self.text[self.cursor..]
-            .char_indices()
-            .nth(1)
-            .map(|(index, _)| self.cursor + index)
-            .unwrap_or(self.text.len());
-    }
-
-    fn ime_properties(&self) -> ImeProperties {
-        ImeProperties {
-            input_type: if self.numeric {
-                ImeInputType::Number
-            } else {
-                ImeInputType::Text
-            },
-            text: self.text.clone(),
-            cursor_position: self.cursor,
-            anchor_position: None,
-        }
+impl Drop for SdlHost {
+    fn drop(&mut self) {
+        self.glyphs.clear();
     }
 }
 
-fn send_editor(session: &mut Session, editor: &mut Editor) {
-    let result = session.apply(ClientAction::TextEdit {
-        id: editor.id.clone(),
-        text: editor.text.clone(),
-    });
-    sync_platform(session);
-    if let Some(actual) = input_text(&result.state, &editor.id) {
-        editor.text = actual.to_string();
+impl NativeHost for SdlHost {
+    fn logical_size(&self) -> (i32, i32) {
+        logical_size(self.physical_width, self.physical_height, self.scale)
     }
-    editor.clamp_cursor();
-}
 
-fn sync_editor_from_state(
-    state: &UiState,
-    editor: &mut Option<Editor>,
-    bridge: &mut MaliitBridge,
-    ime_active: &mut bool,
-    ime_dirty: &mut bool,
-) {
-    match (state.editing_id.as_deref(), editor.as_ref()) {
-        (None, Some(_)) => {
-            *editor = None;
-            bridge.hide();
-            *ime_active = false;
-            *ime_dirty = false;
-        }
-        (Some(id), None) => {
-            if let Some(new_editor) = Editor::from_state(state, id) {
-                *editor = Some(new_editor);
-                *ime_active = false;
-                *ime_dirty = true;
-            }
-        }
-        (Some(id), Some(current)) if current.id != id => {
-            *editor = Editor::from_state(state, id);
-            *ime_active = false;
-            *ime_dirty = true;
-        }
-        _ => {}
-    }
-}
-
-fn update_ime(
-    editor: &Option<Editor>,
-    bridge: &mut MaliitBridge,
-    ime_active: &mut bool,
-    ime_dirty: &mut bool,
-) {
-    if !*ime_dirty {
-        return;
-    }
-    let Some(editor) = editor else {
-        return;
-    };
-    let props = editor.ime_properties();
-    if *ime_active {
-        bridge.update(&props);
-    } else {
-        bridge.show(&props);
-        *ime_active = true;
-    }
-    *ime_dirty = false;
-}
-
-fn apply_action(
-    session: &mut Session,
-    action: ClientAction,
-    editor: &mut Option<Editor>,
-    bridge: &mut MaliitBridge,
-    ime_active: &mut bool,
-    ime_dirty: &mut bool,
-    dirty: &mut bool,
-) -> bool {
-    let result = session.apply(action);
-    sync_platform(session);
-    if let Some(cue) = result.sound {
-        audio::play(map_sound(cue.name));
-    }
-    if result.vibrate {
-        feedback::vibrate();
-    }
-    sync_editor_from_state(
-        &result.state,
-        editor,
-        bridge,
-        ime_active,
-        ime_dirty,
-    );
-    *dirty = true;
-    result.state.quit
-}
-
-fn map_key(scancode: i32) -> Option<ClientAction> {
-    match scancode {
-        SDL_SCANCODE_RETURN | SDL_SCANCODE_RIGHT | SDL_SCANCODE_D | SDL_SCANCODE_L => {
-            Some(ClientAction::Good)
-        }
-        SDL_SCANCODE_ESCAPE | SDL_SCANCODE_LEFT | SDL_SCANCODE_BACKSPACE | SDL_SCANCODE_A
-        | SDL_SCANCODE_H => Some(ClientAction::Bad),
-        SDL_SCANCODE_DOWN | SDL_SCANCODE_S | SDL_SCANCODE_J => {
-            Some(ClientAction::SelectBy { delta: 1 })
-        }
-        SDL_SCANCODE_UP | SDL_SCANCODE_W | SDL_SCANCODE_K => {
-            Some(ClientAction::SelectBy { delta: -1 })
-        }
-        _ => None,
-    }
-}
-
-pub fn run_native(program: Program, options: NativeOptions) -> Result<(), String> {
-    run_with_session(Session::new(program), options)
-}
-
-pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<(), String> {
-    let context = SdlContext::new(&options)?;
-    let scale = options.scale.max(1);
-    let mut physical_width = options.width as i32;
-    let mut physical_height = options.height as i32;
-    let (mut width, mut height) = logical_size(physical_width, physical_height, scale);
-    let mut glyphs = GlyphCache::new(context.renderer);
-    let mut swipe = Swipe::default();
-    let mut dirty = true;
-    let mut actions = Vec::new();
-    let mut quit = false;
-    let mut editor: Option<Editor> = None;
-    let mut bridge = MaliitBridge::new();
-    let mut ime_active = false;
-    let mut ime_dirty = false;
-    sync_platform(&session);
-
-    while !quit {
-        let frame_start = std::time::Instant::now();
+    fn poll_events(&mut self, events: &mut Vec<NativeEvent>) -> Result<(), String> {
+        let (mut width, mut height) = self.logical_size();
         loop {
             let mut event: SdlEvent = unsafe { std::mem::zeroed() };
             if unsafe { SDL_PollEvent(&mut event) } == 0 {
                 break;
             }
             match event.type_ {
-                SDL_QUIT => quit = true,
+                SDL_QUIT => events.push(NativeEvent::Quit),
                 SDL_WINDOWEVENT => {
                     let window: SdlWindowEvent = unsafe { cast_event(&event) };
                     match window.event {
                         SDL_WINDOWEVENT_RESIZED | SDL_WINDOWEVENT_SIZE_CHANGED => {
-                            physical_width = window.data1.max(1);
-                            physical_height = window.data2.max(1);
-                            let (next_width, next_height) =
-                                logical_size(physical_width, physical_height, scale);
+                            self.physical_width = window.data1.max(1);
+                            self.physical_height = window.data2.max(1);
+                            let (next_width, next_height) = logical_size(
+                                self.physical_width,
+                                self.physical_height,
+                                self.scale,
+                            );
                             width = next_width;
                             height = next_height;
-                            dirty = true;
+                            events.push(NativeEvent::Resize {
+                                width: next_width,
+                                height: next_height,
+                            });
                         }
-                        SDL_WINDOWEVENT_CLOSE => quit = true,
+                        SDL_WINDOWEVENT_CLOSE => events.push(NativeEvent::Quit),
                         _ => {}
                     }
                 }
                 SDL_KEYDOWN => {
                     let key: SdlKeyboardEvent = unsafe { cast_event(&event) };
-                    if let Some(ed) = editor.as_mut() {
-                        let mut edited = false;
-                        match key.keysym.scancode {
-                            SDL_SCANCODE_ESCAPE => actions.push(ClientAction::Bad),
-                            SDL_SCANCODE_BACKSPACE => {
-                                if ed.backspace() {
-                                    edited = true;
-                                }
-                            }
-                            SDL_SCANCODE_DELETE => {
-                                if ed.delete() {
-                                    edited = true;
-                                }
-                            }
-                            SDL_SCANCODE_LEFT => ed.move_left(),
-                            SDL_SCANCODE_RIGHT => ed.move_right(),
-                            SDL_SCANCODE_HOME => ed.cursor = 0,
-                            SDL_SCANCODE_END => ed.cursor = ed.text.len(),
-                            SDL_SCANCODE_RETURN if ed.multiline => {
-                                if ed.insert("\n") {
-                                    edited = true;
-                                }
-                            }
-                            _ => {}
-                        }
-                        if edited {
-                            send_editor(&mut session, ed);
-                            ime_dirty = true;
-                            dirty = true;
-                        } else {
-                            ime_dirty = true;
-                        }
-                    } else if let Some(action) = map_key(key.keysym.scancode) {
-                        actions.push(action);
+                    if let Some(key) = map_scancode(key.keysym.scancode) {
+                        events.push(NativeEvent::Key(key));
                     }
                 }
                 SDL_TEXTINPUT => {
-                    if let Some(ed) = editor.as_mut() {
-                        let input: SdlTextInputEvent = unsafe { cast_event(&event) };
-                        let text = unsafe { CStr::from_ptr(input.text.as_ptr() as *const c_char) }
-                            .to_string_lossy()
-                            .into_owned();
-                        if ed.insert(&text) {
-                            send_editor(&mut session, ed);
-                            ime_dirty = true;
-                            dirty = true;
-                        }
+                    let input: SdlTextInputEvent = unsafe { cast_event(&event) };
+                    let text = unsafe { CStr::from_ptr(input.text.as_ptr() as *const c_char) }
+                        .to_string_lossy()
+                        .into_owned();
+                    if !text.is_empty() {
+                        events.push(NativeEvent::Text(text));
                     }
                 }
                 SDL_MOUSEBUTTONDOWN => {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
-                        swipe.down(
-                            button.x as f32 * width as f32 / physical_width.max(1) as f32,
-                            button.y as f32 * height as f32 / physical_height.max(1) as f32,
-                        );
+                        events.push(NativeEvent::PointerDown {
+                            x: button.x as f32 * width as f32 / self.physical_width.max(1) as f32,
+                            y: button.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                        });
                     }
                 }
                 SDL_MOUSEMOTION => {
                     let motion: SdlMouseMotionEvent = unsafe { cast_event(&event) };
-                    if swipe.tracking {
-                        swipe.movement(
-                            motion.x as f32 * width as f32 / physical_width.max(1) as f32,
-                            motion.y as f32 * height as f32 / physical_height.max(1) as f32,
-                            &mut actions,
-                        );
-                    }
+                    events.push(NativeEvent::PointerMove {
+                        x: motion.x as f32 * width as f32 / self.physical_width.max(1) as f32,
+                        y: motion.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                    });
                 }
                 SDL_MOUSEBUTTONUP => {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
-                        swipe.up(
-                            button.x as f32 * width as f32 / physical_width.max(1) as f32,
-                            button.y as f32 * height as f32 / physical_height.max(1) as f32,
-                            &mut actions,
-                        );
+                        events.push(NativeEvent::PointerUp {
+                            x: button.x as f32 * width as f32 / self.physical_width.max(1) as f32,
+                            y: button.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                        });
                     }
                 }
                 SDL_MOUSEWHEEL => {
                     let wheel: SdlMouseWheelEvent = unsafe { cast_event(&event) };
                     if wheel.y != 0 {
-                        actions.push(ClientAction::SelectBy { delta: -wheel.y });
+                        events.push(NativeEvent::Wheel { notches: wheel.y });
                     }
                 }
                 SDL_FINGERDOWN => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
-                    swipe.down(finger.x * width as f32, finger.y * height as f32);
+                    events.push(NativeEvent::PointerDown {
+                        x: finger.x * width as f32,
+                        y: finger.y * height as f32,
+                    });
                 }
                 SDL_FINGERMOTION => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
-                    swipe.movement(
-                        finger.x * width as f32,
-                        finger.y * height as f32,
-                        &mut actions,
-                    );
+                    events.push(NativeEvent::PointerMove {
+                        x: finger.x * width as f32,
+                        y: finger.y * height as f32,
+                    });
                 }
                 SDL_FINGERUP => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
-                    swipe.up(
-                        finger.x * width as f32,
-                        finger.y * height as f32,
-                        &mut actions,
-                    );
+                    events.push(NativeEvent::PointerUp {
+                        x: finger.x * width as f32,
+                        y: finger.y * height as f32,
+                    });
                 }
                 _ => {}
             }
         }
+        Ok(())
+    }
 
-        for event in bridge.drain_events() {
-            match event {
-                ImeEvent::Area(top, area_height) => {
-                    bridge.set_keyboard_area(top, area_height);
-                }
-                ImeEvent::ActivationLost => {
-                    bridge.mark_activation_lost();
-                    ime_active = false;
-                    ime_dirty = true;
-                }
-                ImeEvent::Commit {
-                    text,
-                    replace_range,
-                    cursor_position,
-                    ..
-                } => {
-                    if let Some(ed) = editor.as_mut() {
-                        let start = replace_range.start.min(ed.text.len());
-                        let end = replace_range.end.min(ed.text.len());
-                        if start <= end
-                            && ed.text.is_char_boundary(start)
-                            && ed.text.is_char_boundary(end)
-                        {
-                            ed.text.replace_range(start..end, &text);
-                            ed.cursor = cursor_position.min(ed.text.len());
-                            ed.clamp_cursor();
-                            send_editor(&mut session, ed);
-                            ime_dirty = true;
-                            dirty = true;
-                        }
-                    }
-                }
-                ImeEvent::Key(key) => {
-                    if let Some(ed) = editor.as_mut() {
-                        let mut changed = false;
-                        match key {
-                            ImeKey::Escape => actions.push(ClientAction::Bad),
-                            ImeKey::Backspace => changed = ed.backspace(),
-                            ImeKey::Delete => changed = ed.delete(),
-                            ImeKey::Left => ed.move_left(),
-                            ImeKey::Right => ed.move_right(),
-                            ImeKey::Home => ed.cursor = 0,
-                            ImeKey::End => ed.cursor = ed.text.len(),
-                            ImeKey::Return if ed.multiline => changed = ed.insert("\n"),
-                            _ => {}
-                        }
-                        if changed {
-                            send_editor(&mut session, ed);
-                        }
-                        ime_dirty = true;
-                        dirty = true;
-                    }
-                }
-            }
+    fn draw_frame(
+        &mut self,
+        state: &UiState,
+        caret: Option<&Caret>,
+        width: i32,
+        height: i32,
+    ) {
+        let mut canvas = SdlCanvas {
+            renderer: unsafe { &mut *self.context.renderer },
+            scale: self.scale as i32,
+            glyphs: &mut self.glyphs,
+        };
+        unsafe {
+            SDL_SetRenderDrawColor(self.context.renderer, 0, 0, 0, 255);
+            SDL_RenderClear(self.context.renderer);
         }
-
-        for action in actions.drain(..) {
-            if apply_action(
-                &mut session,
-                action,
-                &mut editor,
-                &mut bridge,
-                &mut ime_active,
-                &mut ime_dirty,
-                &mut dirty,
-            ) {
-                quit = true;
-                break;
-            }
-        }
-
-        update_ime(&editor, &mut bridge, &mut ime_active, &mut ime_dirty);
-
-        if dirty && !quit {
-            let state = session.state();
-            let caret = editor.as_ref().map(|ed| Caret {
-                id: ed.id.clone(),
-                byte: ed.cursor,
-            });
-            let mut canvas = SdlCanvas {
-                renderer: unsafe { &mut *context.renderer },
-                scale: scale as i32,
-                glyphs: &mut glyphs,
-            };
-            unsafe {
-                SDL_SetRenderDrawColor(context.renderer, 0, 0, 0, 255);
-                SDL_RenderClear(context.renderer);
-            }
-            draw_ui_with_caret(&mut canvas, &state, width, height, caret.as_ref());
-            unsafe {
-                SDL_RenderPresent(context.renderer);
-            }
-            dirty = false;
-        }
-
-        let max_fps = session.core().max_fps();
-        let frame_interval = max_fps
-            .filter(|fps| *fps > 0)
-            .map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps)));
-        if let Some(interval) = frame_interval {
-            let elapsed = frame_start.elapsed();
-            if elapsed < interval {
-                let remaining = interval - elapsed;
-                unsafe { SDL_Delay(remaining.as_millis().max(1) as u32) };
-            }
-        } else {
-            unsafe { SDL_Delay(POLL_DELAY_MS) };
+        draw_ui_with_caret(&mut canvas, state, width, height, caret);
+        unsafe {
+            SDL_RenderPresent(self.context.renderer);
         }
     }
-    glyphs.clear();
-    bridge.stop();
-    Ok(())
+
+    fn sleep(&mut self, duration: Duration) {
+        let ms = duration
+            .as_millis()
+            .min(u128::from(u32::MAX))
+            .max(1) as u32;
+        unsafe { SDL_Delay(ms) };
+    }
+}
+
+pub fn run_native(program: Program, options: NativeOptions) -> Result<(), String> {
+    let host = SdlHost::new(&options)?;
+    native::run_with_host(Session::new(program), Box::new(host))
+}
+
+pub fn run_with_session(session: Session, options: NativeOptions) -> Result<(), String> {
+    let host = SdlHost::new(&options)?;
+    native::run_with_host(session, Box::new(host))
 }
 
 #[cfg(test)]
@@ -1108,53 +698,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn editor_insert_delete_and_move_roundtrip() {
-        let mut editor = Editor {
-            id: "name".to_string(),
-            text: "ac".to_string(),
-            cursor: 1,
-            numeric: false,
-            multiline: false,
-        };
-        assert!(editor.insert("b"));
-        assert_eq!(editor.text, "abc");
-        assert_eq!(editor.cursor, 2);
-        assert!(editor.backspace());
-        assert_eq!(editor.text, "ac");
-        assert_eq!(editor.cursor, 1);
-        assert!(editor.delete());
-        assert_eq!(editor.text, "a");
-        editor.move_left();
-        assert_eq!(editor.cursor, 0);
-        editor.move_right();
-        assert_eq!(editor.cursor, 1);
-    }
-
-    #[test]
-    fn numeric_editor_filters_non_digits() {
-        let mut editor = Editor {
-            id: "age".to_string(),
-            text: String::new(),
-            cursor: 0,
-            numeric: true,
-            multiline: false,
-        };
-        assert!(editor.insert("a1b2"));
-        assert_eq!(editor.text, "12");
-        assert!(!editor.insert("xyz"));
-    }
-
-    #[test]
-    fn maps_keyboard_and_logical_scaling() {
-        assert_eq!(map_key(SDL_SCANCODE_RETURN), Some(ClientAction::Good));
-        assert_eq!(map_key(SDL_SCANCODE_ESCAPE), Some(ClientAction::Bad));
-        assert_eq!(
-            map_key(SDL_SCANCODE_DOWN),
-            Some(ClientAction::SelectBy { delta: 1 })
-        );
+    fn scales_and_maps_sdl_input() {
         assert_eq!(logical_size(720, 1280, 3), (240, 426));
         assert_eq!(logical_size(480, 800, 1), (480, 800));
         assert_eq!(logical_size(0, 0, 0), (1, 1));
+        assert_eq!(map_scancode(SDL_SCANCODE_RETURN), Some(NativeKey::Return));
+        assert_eq!(map_scancode(SDL_SCANCODE_DOWN), Some(NativeKey::Down));
+        assert_eq!(map_scancode(SDL_SCANCODE_D), Some(NativeKey::Character('d')));
     }
-
 }

@@ -26,6 +26,11 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 - [x] **Documentation describes the SDL2 framework.** README, PLAN and
   ARCHITECTURE no longer describe Slint as the renderer; `LOG.md` keeps the
   historical migration trail.
+- [x] **Backend-neutral native loop:** `NativeHost`/`NativeEvent` in
+  `crates/quick-ui-renderer/src/native.rs` isolate input, editor/IME, frame
+  pacing and drawing from the SDL2 host in `sdl.rs`; tested with a non-SDL mock
+  host. Alternative windowing backends (Wayland, framebuffer, mobile) can
+  implement `NativeHost` and reuse the shared renderer/font/session code.
 
 ## Rust compiler discipline / typing
 

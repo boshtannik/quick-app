@@ -323,12 +323,13 @@ under `ui/screens/parts/`, then run `./do dev`.
   decoding and telnet/raw TCP server live in `crates/quick-ui-bridge`.
 - `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
   `/api/mesh/state` snapshot synchronization.
-- `crates/quick-ui-renderer` — SDL2-native renderer used by `./do dev` and the
-  RPM: window/events, build-time generated antialiased DejaVu Sans Condensed
-  atlas, direct drawing of the shared `UiState`, text editing/IME integration
-  and touch/keyboard swipes. The separate `crates/quick-ui-renderer/build.rs`
-  rasterizes the font via a build-only `ab_glyph` dependency and caches it in
-  `OUT_DIR` by content hash.
+- `crates/quick-ui-renderer` — native renderer used by `./do dev` and the RPM:
+  build-time generated antialiased DejaVu Sans Condensed atlas, backend-neutral
+  `NativeHost` loop/input/text-editing/IME code and direct drawing of the shared
+  `UiState`. `crates/quick-ui-renderer/src/sdl.rs` is the SDL2 window/input/canvas
+  host; another windowing backend only needs to implement `NativeHost`.
+  The separate `crates/quick-ui-renderer/build.rs` rasterizes the font via a
+  build-only `ab_glyph` dependency and caches it in `OUT_DIR` by content hash.
 - `assets/fonts/` — bundled DejaVu Sans Condensed font, license, and font
   generator notes.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI

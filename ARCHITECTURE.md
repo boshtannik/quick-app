@@ -299,7 +299,7 @@ quick-app/
     quick-ui-web/          # implemented: client-server HTML launcher (./do web)
     quick-ui-tui/          # implemented: client-server ANSI launcher (./do tui)
     quick-ui-mesh/         # implemented: node-node mesh HTML launcher (./do mesh)
-    quick-ui-renderer/     # implemented: SDL2-native renderer (./do dev, RPM)
+    quick-ui-renderer/     # implemented: backend-neutral NativeHost loop/draw/font + SDL2 host (./do dev, RPM)
     quick-ui-compiler/     # implemented: .qui parser/validator/docs
     quick-ui-platform/     # implemented: SDL audio, Sailfish vibration/Maliit
     quick-app-protocol/    # planned: extracted shared typed protocol crate
@@ -496,3 +496,20 @@ exactly which capabilities are missing or incomplete, giving both developer
 and AI a measurable progress signal that back-propagates through the framework
 tests. Because the component set is compact, the remaining work for a bridge
 is bounded and explainable rather than open-ended.
+
+## 13. Native host boundary
+
+The native frontend is split into a backend-neutral loop and host adapter:
+
+- `quick-ui-renderer::native` owns `NativeHost`, `NativeOptions`, normalized
+  `NativeEvent`/`NativeKey` input, swipe recognition, text editing, Maliit IME
+  events, audio/vibration sync, frame pacing and `run_with_host`.
+- `quick-ui-renderer::sdl` is one `NativeHost` implementation: SDL2 window,
+  event polling, antialiased atlas textures and `SDL_Renderer` canvas.
+- `quick-ui-renderer::draw` and `font` are backend-neutral. Any replacement
+  host (Wayland/GLES, framebuffer, mobile surface) supplies its own window,
+  event source, `Canvas` and presentation while reusing the shared `Session`,
+  `UiState`, layout, font atlas and interaction loop.
+
+SDL audio still lives in `quick-ui-platform`; replacing SDL2 end-to-end only
+requires an alternative audio provider alongside a new `NativeHost`.
