@@ -746,3 +746,12 @@ cursor-at-end, dots/navigation, and audio is still pending.
   multiplying it by `ui_scale`.
 - Added a regression test verifying identical normalized gestures produce one
   step at 50%, 100% and 200% UI scale.
+
+## 2026-12-26 — v0.6.0 template release
+
+- Phone verification passed for Maliit keyboard handling, numeric keyboard,
+  cursor-at-end, multiline editing, audio and vibration; swipe intensity is now
+  constant across UI scales.
+- Bumped the template/RPM and workspace crate versions to 0.6.0 and synced the
+  older `sailfish-quick-ui-template` remote branch with the current Quick App
+  template code.

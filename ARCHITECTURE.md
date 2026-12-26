@@ -456,9 +456,9 @@ Target projects should expose the same UI through commands such as:
 ./do web          # build/serve the web frontend and print the connection address
 ```
 
-The new Quick App bridge version is **not published yet**; the only published
-release so far is the Sailfish OS template (`v0.5.0`). The HTML bridge (`./do
-web`) is the current prototype in this fork.
+The current Quick App template version is `v0.6.0`; the previous Sailfish OS
+template release was `v0.5.0`. The HTML bridge (`./do web`) is implemented in
+this template.
 
 ### 13.2 Bridge roadmap
 

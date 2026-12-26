@@ -484,14 +484,14 @@ dependencies = [
 
 [[package]]
 name = "quick-app-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "quick-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "quick-ui-compiler",
  "quick-ui-renderer",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "quick-ui-bridge"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "quick-app-core",
  "quick-ui-compiler",
@@ -514,7 +514,7 @@ version = "0.1.0"
 
 [[package]]
 name = "quick-ui-mesh"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "quick-app-core",
  "quick-ui-bridge",
@@ -523,14 +523,14 @@ dependencies = [
 
 [[package]]
 name = "quick-ui-platform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "zbus",
 ]
 
 [[package]]
 name = "quick-ui-renderer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ab_glyph",
  "quick-app-core",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "quick-ui-tui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "quick-ui-bridge",
  "quick-ui-compiler",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "quick-ui-web"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "quick-ui-bridge",
  "quick-ui-compiler",

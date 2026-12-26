@@ -143,8 +143,8 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   build; tests in `crates/quick-ui-compiler`.
 - [x] Retire toolkit codegen from the compiler; `.qui` declarations now target
   the shared runtime `Program`/`Session` model directly.
-- [x] README / publishing setup for the template; latest published release
-  is `v0.5.0` "Qui example" (older releases removed).
+- [x] README / publishing setup for the template; current template version is
+  `v0.6.0` (previous Sailfish OS release was `v0.5.0`).
 
 ## Verification checklist
 
@@ -194,5 +194,5 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 - [ ] Add bridge conformance test suite/feature contract reporting with
   back-propagated bridge-completeness progress.
 - [x] Replace the legacy renderer with the SDL2-native renderer.
-- Note: the new Quick App bridge release is not published yet; only the
-  Sailfish OS template v0.5.0 is published.
+- Note: the current Quick App template version is v0.6.0; the previous
+  Sailfish OS template release was v0.5.0.

@@ -4,7 +4,7 @@
 id = "quick-ui"
 name = "Qui example"
 summary = "Swipe-only monochrome declarative menu template for Sailfish OS"
-version = "0.5.0"
+version = "0.6.0"
 license = "MIT OR GPL-3.0-or-later"
 architecture = "monolith"
 

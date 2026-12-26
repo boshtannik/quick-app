@@ -989,7 +989,7 @@ mod tests {
 
     #[test]
     fn updates_root_cargo_manifest_package_and_bin_names() {
-        let text = "[package]\nname = \"quick-ui\"\nversion = \"0.5.0\"\n\n[[bin]]\nname = \"quick-ui\"\npath = \"src/main.rs\"\n";
+        let text = "[package]\nname = \"quick-ui\"\nversion = \"0.6.0\"\n\n[[bin]]\nname = \"quick-ui\"\npath = \"src/main.rs\"\n";
         let updated = update_cargo_manifest(text, "harbour-demo", "harbour-demo");
         assert!(updated.contains("[package]\nname = \"harbour-demo\"\n"));
         assert!(updated.contains("[[bin]]\nname = \"harbour-demo\"\n"));

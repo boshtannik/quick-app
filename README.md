@@ -1,13 +1,11 @@
 # Quick UI
 
-> **Quick App fork:** this tree is the `quick-app` fork of the Quick UI
-> template, moving toward transport-agnostic and frontend-agnostic application
-> bridges (native, web, mobile, embedded, CLI). See
+> **Quick App template v0.6.0:** this tree is the Quick App fork of the Quick
+> UI template, with transport-agnostic and frontend-agnostic application
+> bridges (native SDL2, web, terminal, mesh). See
 > [`ARCHITECTURE.md`](ARCHITECTURE.md) for the architecture and platform
-> promise. The new Quick App bridge release is **not published yet**; only the
-> Sailfish OS template (`v0.5.0`) has been published so far. The native
-> baseline and `./do` tooling come from Quick UI; the HTML client bridge
-> prototype (`./do web`) is implemented in this fork.
+> promise. The previous Sailfish OS template release was `v0.5.0`; the native
+> renderer now uses SDL2 directly with no Slint dependency.
 
 A tiny swipe-first UI framework and template for Sailfish OS and PC, shipped
 with a sample app called **Qui example**.
