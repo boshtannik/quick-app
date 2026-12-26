@@ -2891,6 +2891,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-ui-renderer"
+version = "0.5.0"
+dependencies = [
+ "quick-ui-bridge",
+ "quick-ui-compiler",
+]
+
+[[package]]
 name = "quick-ui-tui"
 version = "0.5.0"
 dependencies = [

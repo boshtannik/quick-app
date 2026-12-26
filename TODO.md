@@ -5,10 +5,13 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 
 ## Architecture / no Slint
 
-- [ ] **Remove Slint completely and build our own clean framework.**
-  The current prototype still uses Slint for rendering, widgets primitives,
-  text input, and platform glue. This contradicts the target architecture.
-  Replace it with our own:
+- [~] **Remove Slint completely and build our own clean framework.**
+  The current prototype still uses Slint for the production native UI, but the
+  first Slint-free scaffold now exists in `crates/quick-ui-renderer` /
+  `./do sdl2` (SDL2 window/event loop, bitmap font, `Canvas` over `UiState`,
+  no Slint dependency). Still to do:
+  - reach visual/interaction parity (layout, text editing, pickers, audio) and
+    switch the default native app/binary to the renderer;
   - own GPU renderer/UI engine (no Slint, no third-party UI/widget libraries);
   - own text layout/rendering and own text-input/IME model;
   - own declarative language (our `.qui` compiler is already ours, but must no

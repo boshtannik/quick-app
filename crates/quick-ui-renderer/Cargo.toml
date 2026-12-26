@@ -1,0 +1,15 @@
+[package]
+name = "quick-ui-renderer"
+version = "0.5.0"
+edition = "2021"
+license = "MIT OR GPL-3.0-or-later"
+publish = false
+description = "SDL2-native renderer scaffold for Quick App (no Slint dependency)"
+
+[[bin]]
+name = "quick-ui-sdl2"
+path = "src/bin/quick-ui-sdl2.rs"
+
+[dependencies]
+quick-ui-bridge = { path = "../quick-ui-bridge" }
+quick-ui-compiler = { path = "../quick-ui-compiler" }

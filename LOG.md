@@ -624,3 +624,19 @@ cursor-at-end, dots/navigation, and audio is still pending.
   tests; documented the three profiles in README/ARCHITECTURE/TODO.
 - Verified a two-node local mesh `node-a <-> node-b` syncs a toggled invert
   state through the HTML API.
+
+## 2026-12-26 — stabilize template and scaffold Slint-free SDL2 renderer
+
+- Committed and pushed the template architecture profiles + picker field
+  navigation (`8965e4a`) and tagged `preview-2026-12-26`; verified a generated
+  mesh project with `./do new` and a full `./do check` inside it.
+- Added `crates/quick-ui-renderer` as a Slint-free renderer scaffold using only
+  SDL2: a minimal SDL2 window/event/renderer FFI host, built-in 8x12 bitmap
+  font, `Canvas` primitives, `draw_ui(&UiState)` for rows/sliders/inputs/
+  pickers/overlays, and keyboard + touch/mouse swipe mapping to `ClientAction`.
+- Added experimental `./do sdl2` launcher (`quick-ui-sdl2` binary) that runs
+  the same `.qui` program through `Session`/`UiState` without Slint. The
+  existing Slint `./do dev` remains default until parity; `quick-ui-backend`
+  and `framework/quick_ui.slint` are untouched in this step.
+- Extended `./do check` to include the renderer tests; updated TODO/README/
+  ARCHITECTURE with the migration status.

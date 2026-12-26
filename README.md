@@ -96,7 +96,8 @@ left to go back/cancel.
 git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
 cd sailfish-quick-ui-template
 
-./do dev        # run on PC
+./do dev        # run on PC (current Slint baseline)
+./do sdl2       # experimental SDL2-native renderer scaffold (no Slint)
 ./do web        # serve the same example through the HTML client bridge
 ./do tui        # serve server-rendered ANSI terminal UI over telnet/raw TCP
 ./do mesh --id node-a --peer http://127.0.0.1:8081  # run a mesh node
@@ -330,6 +331,10 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   decoding and telnet/raw TCP server live in `crates/quick-ui-bridge`.
 - `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
   `/api/mesh/state` snapshot synchronization.
+- `crates/quick-ui-renderer` — experimental Slint-free SDL2 renderer scaffold
+  (`./do sdl2`): SDL2 window/events, bitmap font, and direct drawing of the
+  shared `UiState` model. Still being brought to feature parity before it can
+  replace the Slint native binary.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.

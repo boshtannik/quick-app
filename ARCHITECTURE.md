@@ -297,6 +297,7 @@ quick-app/
     quick-ui-web/          # implemented: client-server HTML launcher (./do web)
     quick-ui-tui/          # implemented: client-server ANSI launcher (./do tui)
     quick-ui-mesh/         # implemented: node-node mesh HTML launcher (./do mesh)
+    quick-ui-renderer/     # scaffold: Slint-free SDL2 renderer (./do sdl2)
     quick-ui-compiler/     # implemented: .qui compiler/docs (future quick-app-ui)
     quick-ui-backend/      # implemented: native Sailfish/PC renderer and platform glue
     quick-app-protocol/    # planned: extracted shared typed protocol crate
@@ -402,7 +403,12 @@ profiles in `template.toml`, while sharing the same `.qui` UI, compiler and
 9. **Additional clients:** generated schema or JSON/WS frontend (already
    prototyped in HTML); optional WASM client later; Android/iOS adapters.
 10. **Own renderer migration:** replace Slint/FemtoVG dependence with Quick
-    App's own Rust renderer and remove the Slint preview limitation.
+    App's own Rust renderer and remove the Slint preview limitation. A first
+    Slint-free scaffold now exists in `crates/quick-ui-renderer` (`./do sdl2`):
+    SDL2 window/events, built-in bitmap font, and a `Canvas` drawing the shared
+    `UiState` directly. Remaining work is visual/input parity (layout, text
+    editing, pickers, audio) before making it the default native binary and
+    deleting the Slint codegen/dependencies.
 
 ## 11. Open questions to settle
 

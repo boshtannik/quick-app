@@ -883,6 +883,8 @@ fn main_run() -> Result<(), String> {
                     "-p",
                     "quick-ui-tui",
                     "-p",
+                    "quick-ui-renderer",
+                    "-p",
                     "quick-ui-mesh",
                     "-p",
                     "xtask",
@@ -897,6 +899,18 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
+        "sdl2" => cargo(
+            &project_root(),
+            &[
+                "run",
+                "--package",
+                "quick-ui-renderer",
+                "--bin",
+                "quick-ui-sdl2",
+            ],
+            None,
+            dry,
+        ),
         "web" => {
             let port = option_spec(rest, &cli::PORT).unwrap_or_else(|| "8080".to_string());
             let port = port.as_str();
