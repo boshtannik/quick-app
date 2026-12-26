@@ -1,4 +1,4 @@
-//! Experimental SDL2-native window, input loop and canvas (no Slint).
+//! SDL2-native window, input loop and canvas.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::time::Duration;
@@ -31,6 +31,7 @@ const SDL_TEXTINPUT: u32 = 0x303;
 const SDL_MOUSEMOTION: u32 = 0x400;
 const SDL_MOUSEBUTTONDOWN: u32 = 0x401;
 const SDL_MOUSEBUTTONUP: u32 = 0x402;
+const SDL_MOUSEWHEEL: u32 = 0x403;
 const SDL_FINGERDOWN: u32 = 0x700;
 const SDL_FINGERUP: u32 = 0x701;
 const SDL_FINGERMOTION: u32 = 0x702;
@@ -130,6 +131,20 @@ struct SdlMouseButtonEvent {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
+struct SdlMouseWheelEvent {
+    type_: u32,
+    timestamp: u32,
+    window_id: u32,
+    which: u32,
+    x: i32,
+    y: i32,
+    direction: u32,
+    precise_x: f32,
+    precise_y: f32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
 struct SdlTouchFingerEvent {
     type_: u32,
     timestamp: u32,
@@ -179,10 +194,17 @@ extern "C" {
     fn SDL_SetRenderDrawColor(renderer: *mut SdlRenderer, r: u8, g: u8, b: u8, a: u8) -> c_int;
     fn SDL_RenderClear(renderer: *mut SdlRenderer) -> c_int;
     fn SDL_RenderFillRect(renderer: *mut SdlRenderer, rect: *const SdlRect) -> c_int;
+    fn SDL_RenderSetLogicalSize(renderer: *mut SdlRenderer, w: c_int, h: c_int) -> c_int;
     fn SDL_RenderPresent(renderer: *mut SdlRenderer);
     fn SDL_PollEvent(event: *mut SdlEvent) -> c_int;
     fn SDL_Delay(ms: u32);
+    fn SDL_RWFromConstMem(mem: *const c_void, size: c_int) -> *mut c_void;
+    fn SDL_LoadBMP_RW(src: *mut c_void, freesrc: c_int) -> *mut c_void;
+    fn SDL_SetWindowIcon(window: *mut SdlWindow, icon: *mut c_void);
+    fn SDL_FreeSurface(surface: *mut c_void);
 }
+
+const WINDOW_ICON_BMP: &[u8] = include_bytes!("../../../assets/icons/quick-ui.bmp");
 
 fn sdl_error(prefix: &str) -> String {
     unsafe {
@@ -229,18 +251,24 @@ pub struct NativeOptions {
     pub title: String,
     pub width: u32,
     pub height: u32,
-    pub max_fps: Option<u32>,
+    /// Integer device scale factor (1 on desktop, 3 on Sailfish phones).
+    pub scale: u32,
 }
 
 impl Default for NativeOptions {
     fn default() -> Self {
         Self {
-            title: "Quick App (SDL2)".to_string(),
+            title: "Quick App".to_string(),
             width: 480,
             height: 800,
-            max_fps: Some(30),
+            scale: 1,
         }
     }
+}
+
+fn logical_size(width: i32, height: i32, scale: u32) -> (i32, i32) {
+    let scale = scale.max(1) as i32;
+    ((width / scale).max(1), (height / scale).max(1))
 }
 
 struct SdlContext {
@@ -254,10 +282,10 @@ impl SdlContext {
         let hint = CString::new("SDL_TOUCH_MOUSE_EVENTS").map_err(|e| e.to_string())?;
         let disabled = CString::new("0").map_err(|e| e.to_string())?;
         unsafe {
+            SDL_SetHint(hint.as_ptr(), disabled.as_ptr());
             if SDL_Init(SDL_INIT_VIDEO) != 0 {
                 return Err(sdl_error("SDL_Init failed"));
             }
-            SDL_SetHint(hint.as_ptr(), disabled.as_ptr());
             let window = SDL_CreateWindow(
                 title.as_ptr(),
                 SDL_WINDOWPOS_CENTERED,
@@ -269,6 +297,17 @@ impl SdlContext {
             if window.is_null() {
                 SDL_Quit();
                 return Err(sdl_error("SDL_CreateWindow failed"));
+            }
+            let icon_rw = SDL_RWFromConstMem(
+                WINDOW_ICON_BMP.as_ptr().cast(),
+                WINDOW_ICON_BMP.len() as c_int,
+            );
+            if !icon_rw.is_null() {
+                let icon = SDL_LoadBMP_RW(icon_rw, 1);
+                if !icon.is_null() {
+                    SDL_SetWindowIcon(window, icon);
+                    SDL_FreeSurface(icon);
+                }
             }
             let mut renderer = SDL_CreateRenderer(
                 window,
@@ -285,6 +324,9 @@ impl SdlContext {
                 return Err(error);
             }
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            let (logical_width, logical_height) =
+                logical_size(options.width as i32, options.height as i32, options.scale);
+            SDL_RenderSetLogicalSize(renderer, logical_width, logical_height);
             Ok(Self { window, renderer })
         }
     }
@@ -629,8 +671,10 @@ pub fn run_native(program: Program, options: NativeOptions) -> Result<(), String
 
 pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<(), String> {
     let context = SdlContext::new(&options)?;
-    let mut width = options.width as i32;
-    let mut height = options.height as i32;
+    let scale = options.scale.max(1);
+    let mut physical_width = options.width as i32;
+    let mut physical_height = options.height as i32;
+    let (mut width, mut height) = logical_size(physical_width, physical_height, scale);
     let mut swipe = Swipe::default();
     let mut dirty = true;
     let mut actions = Vec::new();
@@ -654,8 +698,15 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
                     let window: SdlWindowEvent = unsafe { cast_event(&event) };
                     match window.event {
                         SDL_WINDOWEVENT_RESIZED | SDL_WINDOWEVENT_SIZE_CHANGED => {
-                            width = window.data1.max(1);
-                            height = window.data2.max(1);
+                            physical_width = window.data1.max(1);
+                            physical_height = window.data2.max(1);
+                            let (next_width, next_height) =
+                                logical_size(physical_width, physical_height, scale);
+                            width = next_width;
+                            height = next_height;
+                            unsafe {
+                                SDL_RenderSetLogicalSize(context.renderer, width, height);
+                            }
                             dirty = true;
                         }
                         SDL_WINDOWEVENT_CLOSE => quit = true,
@@ -716,19 +767,36 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
                 SDL_MOUSEBUTTONDOWN => {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
-                        swipe.down(button.x as f32, button.y as f32);
+                        swipe.down(
+                            button.x as f32 * width as f32 / physical_width.max(1) as f32,
+                            button.y as f32 * height as f32 / physical_height.max(1) as f32,
+                        );
                     }
                 }
                 SDL_MOUSEMOTION => {
                     let motion: SdlMouseMotionEvent = unsafe { cast_event(&event) };
                     if swipe.tracking {
-                        swipe.movement(motion.x as f32, motion.y as f32, &mut actions);
+                        swipe.movement(
+                            motion.x as f32 * width as f32 / physical_width.max(1) as f32,
+                            motion.y as f32 * height as f32 / physical_height.max(1) as f32,
+                            &mut actions,
+                        );
                     }
                 }
                 SDL_MOUSEBUTTONUP => {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
-                        swipe.up(button.x as f32, button.y as f32, &mut actions);
+                        swipe.up(
+                            button.x as f32 * width as f32 / physical_width.max(1) as f32,
+                            button.y as f32 * height as f32 / physical_height.max(1) as f32,
+                            &mut actions,
+                        );
+                    }
+                }
+                SDL_MOUSEWHEEL => {
+                    let wheel: SdlMouseWheelEvent = unsafe { cast_event(&event) };
+                    if wheel.y != 0 {
+                        actions.push(ClientAction::SelectBy { delta: -wheel.y });
                     }
                 }
                 SDL_FINGERDOWN => {
@@ -848,7 +916,7 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
             dirty = false;
         }
 
-        let max_fps = session.core().max_fps().or(options.max_fps);
+        let max_fps = session.core().max_fps();
         let frame_interval = max_fps
             .filter(|fps| *fps > 0)
             .map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps)));
@@ -864,4 +932,59 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
     }
     bridge.stop();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_insert_delete_and_move_roundtrip() {
+        let mut editor = Editor {
+            id: "name".to_string(),
+            text: "ac".to_string(),
+            cursor: 1,
+            numeric: false,
+            multiline: false,
+        };
+        assert!(editor.insert("b"));
+        assert_eq!(editor.text, "abc");
+        assert_eq!(editor.cursor, 2);
+        assert!(editor.backspace());
+        assert_eq!(editor.text, "ac");
+        assert_eq!(editor.cursor, 1);
+        assert!(editor.delete());
+        assert_eq!(editor.text, "a");
+        editor.move_left();
+        assert_eq!(editor.cursor, 0);
+        editor.move_right();
+        assert_eq!(editor.cursor, 1);
+    }
+
+    #[test]
+    fn numeric_editor_filters_non_digits() {
+        let mut editor = Editor {
+            id: "age".to_string(),
+            text: String::new(),
+            cursor: 0,
+            numeric: true,
+            multiline: false,
+        };
+        assert!(editor.insert("a1b2"));
+        assert_eq!(editor.text, "12");
+        assert!(!editor.insert("xyz"));
+    }
+
+    #[test]
+    fn maps_keyboard_and_logical_scaling() {
+        assert_eq!(map_key(SDL_SCANCODE_RETURN), Some(ClientAction::Good));
+        assert_eq!(map_key(SDL_SCANCODE_ESCAPE), Some(ClientAction::Bad));
+        assert_eq!(
+            map_key(SDL_SCANCODE_DOWN),
+            Some(ClientAction::SelectBy { delta: 1 })
+        );
+        assert_eq!(logical_size(720, 1280, 3), (240, 426));
+        assert_eq!(logical_size(480, 800, 1), (480, 800));
+        assert_eq!(logical_size(0, 0, 0), (1, 1));
+    }
 }

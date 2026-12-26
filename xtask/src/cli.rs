@@ -351,17 +351,6 @@ const TUI: CommandSpec = CommandSpec {
     help_hidden: false,
 };
 
-const SDL2: CommandSpec = CommandSpec {
-    name: "sdl2",
-    usage: "",
-    help: "run experimental SDL2-native renderer (no Slint)",
-    options: &[DRY_RUN],
-    arguments: &[],
-    subcommands: &[],
-    notes: "Scaffold for the Slint-free SDL2 renderer; still uses the shared UiState/Session model.",
-    help_hidden: false,
-};
-
 const DOCUMENTATION_SHOW: CommandSpec = CommandSpec {
     name: "show",
     usage: "",
@@ -482,7 +471,7 @@ pub const ROOT: CommandSpec = CommandSpec {
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, SDL2, WEB, TUI, MESH, NEW, DOCUMENTATION, RPM, COMPLETION, HELP],
+    subcommands: &[CHECK, DEV, WEB, TUI, MESH, NEW, DOCUMENTATION, RPM, COMPLETION, HELP],
     notes: "Architecture profiles: monolith (native app), client-server (web/TUI server), mesh (peer-synced nodes).\nWithout --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
     help_hidden: false,
 };

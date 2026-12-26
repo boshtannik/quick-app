@@ -14,7 +14,7 @@ with a sample app called **Qui example**.
 
 Quick UI is built for fast, one-finger, menu-style interfaces: a monochrome
 GTA V-like look, a line-based declarative UI language with no curly braces,
-compile-time validated UI definitions, generated typed Rust bindings, procedural
+compile-time validated UI definitions, a shared typed UI state, procedural
 sounds, and Sailfish vibration support.
 
 ## One app. Any screen.
@@ -96,8 +96,7 @@ left to go back/cancel.
 git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
 cd sailfish-quick-ui-template
 
-./do dev        # run on PC (current Slint baseline)
-./do sdl2       # experimental SDL2-native renderer scaffold (no Slint)
+./do dev        # run on PC with the SDL2-native renderer
 ./do web        # serve the same example through the HTML client bridge
 ./do tui        # serve server-rendered ANSI terminal UI over telnet/raw TCP
 ./do mesh --id node-a --peer http://127.0.0.1:8081  # run a mesh node
@@ -111,7 +110,7 @@ cd sailfish-quick-ui-template
 
 `./do documentation` prints help for the documentation section.
 `./do documentation show` generates a styled terminal reference of all `.qui`
-components (mandatory/optional parameters, Rust access) and opens it in `less`
+components (mandatory/optional parameters and shared Rust state) and opens it in `less`
 for searching/navigation; when piped/non-terminal it prints Markdown instead.
 `./do documentation file [FILE]` writes Markdown to `FILE` (default
 `target/qui-documentation.md`) and prints the path.
@@ -154,7 +153,7 @@ names for the new project.
 `./do web [--port PORT]` starts a local HTTP bridge on `http://127.0.0.1:8080`
 and serves the example template through a browser client. It uses the same
 `.qui` menus, callbacks, monochrome look, swipe/pointer gestures, and PC keys
-as the native Slint app; sounds play from the generated WAV assets and the
+as the native SDL2 app; sounds play from the generated WAV assets and the
 Quit action stops the bridge.
 
 The prototype implements the semantic bridge mode from `ARCHITECTURE.md`:
@@ -257,22 +256,22 @@ menu main
 - `choice <id> "label" options="A,B,C" value=0` is a single-choice picker;
   `multi <id> "label" options="A,B" value="0"` is a multi-choice picker
   showing `selected/total` before the dot.
-- `choice` generates a Rust enum, `multi` generates a Rust struct of booleans,
-  and each item gets typed callbacks/properties to wire in `src/main.rs`
-  (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
+- `choice` and `multi` are exposed in the shared `UiState`; the built-in
+  sample wiring keeps the invert toggle, sound/vibration features, volume,
+  vibration strength and FPS limit synchronized with `AppCore`.
 - PC keyboard: Up/Down or `k`/`j` select, Right/Enter or `l` good/activate,
   Left/Esc/Backspace or `h` bad/cancel (vim keys); Esc leaves text editing.
-- Theme colors are exposed as `theme-background`, `theme-foreground`,
-  `theme-selected-background`, and `theme-selected-foreground`.
+- The monochrome palette switches between black-on-white and white-on-black
+  through the shared `inverted` theme state.
 - Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited, default 30)
   wired to the backend frame limiter.
 - `$version` in any `.qui` string is replaced at build time with the app
   version (used by the About screen).
-- Sounds and vibration are configured at initialization through
-  `RuntimeOptions` (`SoundConfig`, `VibrationConfig`).
+- Sounds and vibration are configured through `AppCore` settings and applied
+  by the native platform layer at startup and on change.
 
 Edit `ui/screens/main.qui`, add reusable menus under `ui/menus/` or fragments
-under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
+under `ui/screens/parts/`, then run `./do dev`.
 
 ## Why Quick UI?
 
@@ -281,9 +280,8 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   to jump through several items quickly.
 - **Simple UI language** — write menus in `.qui` files using plain lines;
   split reusable menus and fragments into standalone files with `include`.
-- **Compiler-checked** — the build-time compiler validates declarations and
-  generates typed Rust enums/structs, so invalid UI structure or logic fails at
-  compile time.
+- **Compiler-checked** — the build-time compiler validates declarations, so
+  invalid UI structure or logic fails at compile time.
 - **Own components** — monochrome menu rows, right-aligned titles, inverted
   selection, sliders, toggles, single/multi choice pickers, single-line,
   multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
@@ -294,15 +292,13 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   picker from any field.
 - **Built-in feedback** — generated WAV sounds (select / good action / bad action
   / error) and configurable Sailfish vibration with weak/normal/strong strength.
-- **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the
-  aarch64 RPM builds with the normal Rust toolchain plus `rpmbuild`.
+- **SDL2-native rendering, no Sailfish SDK** — a small built-in renderer draws
+  the shared UI state directly with SDL2 on Sailfish and PC; the aarch64 RPM
+  builds with the normal Rust toolchain plus `rpmbuild`.
 
 ## Requirements
 
 - Rust stable toolchain; SDL2 dev libraries for PC development.
-- **Preview note:** the current GPU backend still uses a sibling Slint 1.20
-  checkout at `../slint-sailfish/slint` as the rendering/input substrate. Moving
-  to Quick UI's own renderer is the next milestone tracked in `TODO.md`.
 - RPM builds: `aarch64-linux-gnu-gcc` and `rpmbuild`. The required libSDL2 link
   sysroot is vendored under `sysroot/`.
 
@@ -311,18 +307,14 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
 - `ui/screens/main.qui` — entry screen.
 - `ui/menus/` — reusable standalone menus (`about.qui`, `playground.qui`).
 - `ui/screens/parts/` — reusable item fragments.
-- `framework/quick_ui.slint` — monochrome component library implementation
-  (rows, slider, inputs, progress, time/date/color pickers). You do not need it
-  for normal `.qui` apps; open it when you want to customize component
-  rendering or extend the framework.
 - `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
 - `crates/quick-app-core` — architecture profiles and the replicated `AppCore`
   application state shared by native, client-server and mesh modes.
-- `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator;
-  component structs + doc comments in `src/components.rs` are the single source
-  for validation metadata and `./do documentation show`.
-- `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
-  vibration.
+- `crates/quick-ui-compiler` — `.qui` parser, validator and documentation
+  generator; component structs + doc comments in `src/components.rs` are the
+  single source for validation metadata and `./do documentation show`.
+- `crates/quick-ui-platform` — SDL audio, Sailfish ngfd vibration and Maliit
+  D-Bus input-method bridge.
 - `crates/quick-ui-bridge` — semantic bridge protocol, menu session state
   machine and HTTP server for the HTML client.
 - `crates/quick-ui-web` — `./do web` launcher compiling `ui/screens/main.qui`
@@ -331,13 +323,13 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   decoding and telnet/raw TCP server live in `crates/quick-ui-bridge`.
 - `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
   `/api/mesh/state` snapshot synchronization.
-- `crates/quick-ui-renderer` — experimental Slint-free SDL2 renderer scaffold
-  (`./do sdl2`): SDL2 window/events, bitmap font, and direct drawing of the
-  shared `UiState` model. Still being brought to feature parity before it can
-  replace the Slint native binary.
+- `crates/quick-ui-renderer` — SDL2-native renderer used by `./do dev` and the
+  RPM: window/events, built-in bitmap font, direct drawing of the shared
+  `UiState`, text editing/IME integration and touch/keyboard swipes.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
-- `src/main.rs` — app wiring, callbacks, themes and configuration.
+- `src/main.rs` — app entry point; `src/platform.rs` locates UI data and picks
+  the desktop/Sailfish window preset.
 - `ARCHITECTURE.md` — planned Quick App bridge/protocol architecture.
 - `TODO.md`, `PLAN.md`, `LOG.md` — development tracker and design history.
 

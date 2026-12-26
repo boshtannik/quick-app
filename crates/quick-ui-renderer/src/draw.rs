@@ -16,6 +16,7 @@ pub struct Metrics {
     pub label_height: i32,
     pub row_height: i32,
     pub input_height: i32,
+    pub input_multiline_height: i32,
     pub slider_height: i32,
     pub progress_height: i32,
     pub body_scale: i32,
@@ -34,6 +35,7 @@ impl Default for Metrics {
             label_height: 40,
             row_height: 44,
             input_height: 68,
+            input_multiline_height: 140,
             slider_height: 68,
             progress_height: 60,
             body_scale: 2,
@@ -78,12 +80,85 @@ fn fit_text(text: &str, max_width: i32, scale: i32) -> String {
     out
 }
 
+fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
+    let max_chars = max_chars.max(1);
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        for word in paragraph.split_whitespace() {
+            let word_len = word.chars().count();
+            if current.is_empty() {
+                if word_len <= max_chars {
+                    current.push_str(word);
+                } else {
+                    let chars: Vec<char> = word.chars().collect();
+                    for chunk in chars.chunks(max_chars) {
+                        if !current.is_empty() {
+                            lines.push(std::mem::take(&mut current));
+                        }
+                        current.extend(chunk);
+                    }
+                }
+            } else if current.chars().count() + 1 + word_len <= max_chars {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                lines.push(std::mem::take(&mut current));
+                if word_len <= max_chars {
+                    current.push_str(word);
+                } else {
+                    let chars: Vec<char> = word.chars().collect();
+                    for chunk in chars.chunks(max_chars) {
+                        if !current.is_empty() {
+                            lines.push(std::mem::take(&mut current));
+                        }
+                        current.extend(chunk);
+                    }
+                }
+            }
+        }
+        if !current.is_empty() || paragraph.is_empty() {
+            lines.push(current);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn draw_wrapped_centered(
+    canvas: &mut impl Canvas,
+    text: &str,
+    rect: Rect,
+    scale: i32,
+    color: Color,
+    max_lines: usize,
+) {
+    let glyph_width = font::GLYPH_WIDTH * scale.max(1);
+    let max_chars = ((rect.w.max(0) / glyph_width).max(0)) as usize;
+    let line_height = font::text_height(scale) + 3;
+    let lines = wrap_text(text, max_chars);
+    let visible = lines.len().min(max_lines.max(1));
+    let total = visible as i32 * line_height - 3;
+    let mut y = rect.y + (rect.h - total).max(0) / 2;
+    for line in lines.iter().take(visible) {
+        canvas.draw_text(line, rect.x, y, scale, color, TextAlign::Left);
+        y += line_height;
+    }
+}
+
 fn item_height(item: &ItemState, m: &Metrics) -> i32 {
     match item {
         ItemState::Header { .. } => m.title_height,
         ItemState::Label { .. } => m.label_height,
         ItemState::Slider { .. } => m.slider_height,
         ItemState::Progress { .. } => m.progress_height,
+        ItemState::Input { multiline: true, .. } => m.input_multiline_height,
         ItemState::Input { .. } => m.input_height,
         _ => m.row_height,
     }
@@ -228,15 +303,18 @@ fn draw_item(
             );
         }
         ItemState::Label { text, .. } => {
-            let text = fit_text(text, rect.w - m.row_padding * 2, m.small_scale);
-            text_center_y(
+            draw_wrapped_centered(
                 canvas,
-                &text,
-                rect.x + m.row_padding,
-                rect.y + rect.h / 2,
+                text,
+                Rect::new(
+                    rect.x + m.row_padding,
+                    rect.y + 2,
+                    rect.w - m.row_padding * 2,
+                    rect.h - 4,
+                ),
                 m.small_scale,
                 fg,
-                TextAlign::Left,
+                3,
             );
         }
         ItemState::Slider {
@@ -286,16 +364,10 @@ fn draw_item(
                 rect.w - m.row_padding * 2,
                 6,
             );
-            canvas.fill_rect(track, if *selected { bg } else { fg });
-            if *selected {
-                canvas.fill_rect(
-                    Rect::new(track.x, track.y, (track.w as f64 * ratio) as i32, track.h),
-                    fg,
-                );
-            } else {
-                let fill_w = (track.w as f64 * ratio) as i32;
-                canvas.fill_rect(Rect::new(track.x, track.y, fill_w, track.h), fg);
-            }
+            let muted = Color::rgba(ink.r, ink.g, ink.b, 96);
+            canvas.fill_rect(track, muted);
+            let fill_w = (track.w as f64 * ratio) as i32;
+            canvas.fill_rect(Rect::new(track.x, track.y, fill_w, track.h), ink);
         }
         ItemState::Progress {
             label,
@@ -336,11 +408,10 @@ fn draw_item(
                 rect.w - m.row_padding * 2,
                 6,
             );
-            canvas.stroke_rect(track, 1, fg);
-            canvas.fill_rect(
-                Rect::new(track.x, track.y, (track.w as f64 * ratio) as i32, track.h),
-                fg,
-            );
+            let muted = Color::rgba(fg.r, fg.g, fg.b, 96);
+            canvas.fill_rect(track, muted);
+            let fill_w = (track.w as f64 * ratio) as i32;
+            canvas.fill_rect(Rect::new(track.x, track.y, fill_w, track.h), fg);
         }
         ItemState::Input { .. } => draw_input(canvas, item, rect, m, bg, fg, caret),
         ItemState::Color {
@@ -490,6 +561,10 @@ fn clamp_boundary(text: &str, mut byte: usize) -> usize {
     byte
 }
 
+fn input_lines(text: &str, max_chars: usize) -> Vec<String> {
+    wrap_text(text, max_chars)
+}
+
 fn draw_input(
     canvas: &mut impl Canvas,
     item: &ItemState,
@@ -504,6 +579,7 @@ fn draw_input(
         label,
         placeholder,
         text,
+        multiline,
         selected,
         style,
         invert_on_selected,
@@ -533,37 +609,87 @@ fn draw_input(
         TextAlign::Left,
     );
     let box_rect = Rect::new(rect.x + inset, rect.y + 24, rect.w - inset * 2, rect.h - 30);
-    if style == "bordered" {
-        canvas.stroke_rect(box_rect, if *selected { 2 } else { 1 }, ink);
+    if style == "bordered" && *selected {
+        canvas.stroke_rect(box_rect, 2, ink);
     }
-    let shown = if text.is_empty() { placeholder.as_str() } else { text.as_str() };
-    let shown = fit_text(shown, box_rect.w - 12, m.body_scale);
-    text_center_y(
-        canvas,
-        &shown,
-        box_rect.x + 6,
-        box_rect.y + box_rect.h / 2,
-        m.body_scale,
-        ink,
-        TextAlign::Left,
-    );
-    if let Some(caret) = caret.filter(|caret| caret.id == id.as_str()) {
-        let max_bytes = text.len().min(caret.byte);
-        let prefix = &text[..clamp_boundary(text, max_bytes)];
-        let char_count = prefix.chars().count() as i32;
-        let caret_x = box_rect.x + 6 + char_count * font::GLYPH_WIDTH * m.body_scale;
-        let caret_height = box_rect.h - 12;
+    let max_chars = ((box_rect.w - 12).max(0) / (font::GLYPH_WIDTH * m.body_scale)) as usize;
+    let caret_active = caret.is_some_and(|caret| caret.id == id.as_str());
+    if *multiline {
+        let lines = if text.is_empty() {
+            wrap_text(placeholder, max_chars.max(1))
+        } else {
+            input_lines(text, max_chars.max(1))
+        };
+        let line_height = font::text_height(m.body_scale) + 4;
+        let mut y = box_rect.y + 6;
+        for line in lines.iter().take(((box_rect.h - 6).max(0) / line_height.max(1)) as usize) {
+            canvas.draw_text(
+                line,
+                box_rect.x + 6,
+                y,
+                m.body_scale,
+                if text.is_empty() {
+                    Color::rgba(ink.r, ink.g, ink.b, 140)
+                } else {
+                    ink
+                },
+                TextAlign::Left,
+            );
+            y += line_height;
+        }
+    } else {
+        let placeholder_active = text.is_empty();
+        let shown = if placeholder_active { placeholder.as_str() } else { text.as_str() };
+        let shown = fit_text(shown, box_rect.w - 12, m.body_scale);
+        text_center_y(
+            canvas,
+            &shown,
+            box_rect.x + 6,
+            box_rect.y + box_rect.h / 2,
+            m.body_scale,
+            if placeholder_active {
+                Color::rgba(ink.r, ink.g, ink.b, 140)
+            } else {
+                ink
+            },
+            TextAlign::Left,
+        );
+        if let Some(caret) = caret.filter(|caret| caret.id == id.as_str()) {
+            let max_bytes = text.len().min(caret.byte);
+            let prefix = &text[..clamp_boundary(text, max_bytes)];
+            let char_count = prefix.chars().count() as i32;
+            let caret_x = box_rect.x + 6 + char_count * font::GLYPH_WIDTH * m.body_scale;
+            let caret_height = box_rect.h - 12;
+            canvas.fill_rect(
+                Rect::new(
+                    caret_x.min(box_rect.right() - 4),
+                    box_rect.y + 6,
+                    2,
+                    caret_height.max(8),
+                ),
+                ink,
+            );
+        }
+    }
+    if *multiline && caret_active {
+        let prefix = &text[..clamp_boundary(text, caret.map(|c| c.byte).unwrap_or(text.len()))];
+        let typed = prefix.chars().filter(|ch| *ch != '\n').count() as i32;
+        let line = (typed * font::GLYPH_WIDTH * m.body_scale / (box_rect.w - 12).max(1))
+            .min(((box_rect.h - 30) / (font::text_height(m.body_scale) + 4)).max(0));
+        let column = typed * font::GLYPH_WIDTH * m.body_scale
+            - line * (box_rect.w - 12).max(1);
+        let caret_y = box_rect.y + 6 + line * (font::text_height(m.body_scale) + 4);
         canvas.fill_rect(
             Rect::new(
-                caret_x.min(box_rect.right() - 4),
-                box_rect.y + 6,
+                (box_rect.x + 6 + column).min(box_rect.right() - 4),
+                caret_y,
                 2,
-                caret_height.max(8),
+                font::text_height(m.body_scale),
             ),
             ink,
         );
     }
-    if style == "underlined" {
+    if style == "underlined" && *selected {
         let underline_y = box_rect.y + box_rect.h - 2;
         canvas.fill_rect(Rect::new(box_rect.x, underline_y, box_rect.w, 2), ink);
     }

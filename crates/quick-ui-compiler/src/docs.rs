@@ -73,42 +73,37 @@ fn field_table_row(field: &FieldSpec) -> String {
     )
 }
 
-fn rust_access(spec: &ComponentSpec) -> Vec<String> {
-    let id = "<id>";
+fn model_access(spec: &ComponentSpec) -> Vec<String> {
     match spec.keyword.as_str() {
-        "title" | "label" => vec!["Non-interactive text; not exposed as a Rust value.".to_string()],
+        "title" | "label" => {
+            vec![format!("`ItemState::Header` / `ItemState::Label` (`id`, `text`).")]
+        }
         "action" => {
-            let mut lines = vec![
-                format!("Callback: `on_{id}_triggered(|| ...)` / `callback {id}_triggered()`."),
-                "Activated by swiping right or pressing Right Arrow; emits the good sound.".to_string(),
-            ];
+            let mut lines = vec![format!(
+                "`ItemState::Action` (`id`, `label`, `submenu`, `selected`); activates with the good sound."
+            )];
             if spec.field("to").is_some() {
-                lines.push("With `to=`, submenu navigation is handled by `menu-requested` in the template; `<id>_triggered` still fires.".to_string());
+                lines.push("With `to=`, right/good opens the target menu through the shared `Session`; left/bad returns.".to_string());
             }
+            lines.push("`id = \"quit\"` ends the app session.".to_string());
             lines
         }
-        "toggle" => vec![
-            format!("Property: `{id}_checked: bool` (`set_{id}_checked` / `get_{id}_checked`)."),
-            format!("Callback: `on_{id}_toggled(bool)`."),
-        ],
+        "toggle" => vec![format!(
+            "`ItemState::Toggle` (`id`, `label`, `checked`, `selected`)."
+        )],
         "slider" => vec![
-            format!("Property: `{id}_value: float` (`set_{id}_value` / `get_{id}_value`)."),
-            format!("Callback: `on_{id}_changed(float)`."),
+            format!("`ItemState::Slider` (`id`, `label`, `value`, `minimum`, `maximum`, `selected`)."),
             "Edit view shows only the active slider; swipe up increases, down decreases; reversing drag works without lifting.".to_string(),
         ],
-        "progress" => vec![
-            format!("Property: `{id}_value: float` (`set_{id}_value` / `get_{id}_value`)."),
-            "Display-only: no callback; update from Rust or smart-home logic whenever needed.".to_string(),
-        ],
+        "progress" => vec![format!(
+            "`ItemState::Progress` (`id`, `label`, `value`, `minimum`, `maximum`, `unit`); display-only."
+        )],
         "input" | "textarea" | "number" => {
             let mut lines = vec![
-                format!("Property: `{id}_text: string` (`set_{id}_text` / `get_{id}_text`)."),
-                format!("Callback: `on_{id}_edited(string)` fired for user edits."),
+                format!("`ItemState::Input` (`id`, `label`, `placeholder`, `text`, `multiline`, `numeric`, `style`, `max_length`, `invert_on_selected`, `selected`)."),
+                "Text edits arrive as `ClientAction::TextEdit { id, text }`; the shared `Session` enforces `max-length` and numeric filtering.".to_string(),
                 "Focusing places the cursor at the end of existing text.".to_string(),
             ];
-            if spec.field("max-length").is_some() {
-                lines.push("`max-length` truncation is enforced by the generated Rust hook.".to_string());
-            }
             if spec.keyword == "number" {
                 lines.push("Numeric input requests the Sailfish numeric keyboard via Maliit hints/contentType.".to_string());
             }
@@ -118,33 +113,28 @@ fn rust_access(spec: &ComponentSpec) -> Vec<String> {
             lines
         }
         "choice" => vec![
-            format!("Property: `{id}_value: int` (`set_{id}_value` / `get_{id}_value`)."),
-            format!("Callback: `on_{id}_changed(int)`."),
-            format!("Generated enum type (PascalCase of id) with `as_value()`, `from_value(int)`, `label()`, `INITIAL`; helpers `set_{id}_choice(Enum)` and `{id}_choice() -> Option<Enum>`."),
+            format!("`ItemState::Choice` (`id`, `label`, `value_text`, `selected`)."),
+            "Open overlay: `OverlayState::Choice` with option labels, current marker and selection highlight.".to_string(),
             "Row shows the current option text on the right before the dot.".to_string(),
         ],
         "multi" => vec![
-            format!("Properties: `{id}_0_checked`, `{id}_1_checked`, ...: bool."),
-            format!("Callback: `on_{id}_changed()` (no arguments)."),
-            format!("Generated struct (PascalCase of id) with bool fields, `OPTION_LABELS`, `from_flags([bool; N])`, `flags()`; helpers `set_{id}_flags(Struct)` and `{id}_flags() -> Struct`."),
+            format!("`ItemState::Multi` (`id`, `label`, `value_text`, `selected`)."),
+            "Open overlay: `OverlayState::Multi` with checked state and selection highlight.".to_string(),
             "Row shows `<selected>/<total>` on the right before the dot.".to_string(),
         ],
         "time" => vec![
-            format!("Properties: `{id}_hour: int`, `{id}_minute: int`."),
-            format!("Callback: `on_{id}_changed(int hour, int minute)`."),
-            format!("Generated `TimeValue {{ hour, minute }}`; helpers `set_{id}_time(TimeValue)` and `{id}_time() -> TimeValue`."),
+            format!("`ItemState::Time` (`id`, `label`, `value_text`, `selected`)."),
+            "Open overlay: `OverlayState::Time` (`hour`, `minute`, `active_field`).".to_string(),
             "Row shows HH:MM on the right before the dot.".to_string(),
         ],
         "date" => vec![
-            format!("Properties: `{id}_year`, `{id}_month`, `{id}_day`: int."),
-            format!("Callback: `on_{id}_changed(int year, int month, int day)`."),
-            format!("Generated `DateValue {{ year, month, day }}`; helpers `set_{id}_date(DateValue)` and `{id}_date() -> DateValue`."),
+            format!("`ItemState::Date` (`id`, `label`, `value_text`, `selected`)."),
+            "Open overlay: `OverlayState::Date` (`year`, `month`, `day`, `active_field`).".to_string(),
             "Row shows YYYY-MM-DD on the right before the dot.".to_string(),
         ],
         "color" => vec![
-            format!("Properties: `{id}_red`, `{id}_green`, `{id}_blue`: int (0..255)."),
-            format!("Callback: `on_{id}_changed(int red, int green, int blue)`."),
-            format!("Generated `ColorValue {{ red, green, blue }}`; helpers `set_{id}_color(ColorValue)` and `{id}_color() -> ColorValue`."),
+            format!("`ItemState::Color` (`id`, `label`, `red`, `green`, `blue`, `selected`)."),
+            "Open overlay: `OverlayState::Color` (`red`, `green`, `blue`, `active_field`).".to_string(),
             "Row shows the current color as a larger swatch dot at the right.".to_string(),
         ],
         _ => Vec::new(),
@@ -161,7 +151,7 @@ pub fn render_markdown_documentation() -> String {
     out.push_str("# Quick UI `.qui` Component Reference\n\n");
     out.push_str("Quick UI is a swipe-first, monochrome menu framework for Sailfish OS and PC. ");
     out.push_str("UI screens are written in `.qui` files using plain lines with no curly braces. ");
-    out.push_str("The compiler validates declarations at build time and generates typed Rust bindings.\n\n");
+    out.push_str("The compiler validates declarations at build time; the shared Session interprets them at runtime.\n\n");
 
     out.push_str("## Components\n\n");
     out.push_str("| Component | Description |\n|---|---|\n");
@@ -179,7 +169,7 @@ pub fn render_markdown_documentation() -> String {
         out.push_str(&format!("- `{syntax}` — {description}\n"));
     }
     out.push_str("- Every component starts with a mandatory `<id>` (unique ASCII identifier). ");
-    out.push_str("It generates the Rust property and callback names (`<id>_...`).\n");
+    out.push_str("It identifies the item in the shared `UiState` and bridge protocol.\n");
     out.push_str("- Optional boolean properties are written `true`/`false`; string values are quoted with `\"...\"`.\n");
     out.push_str("- PC keyboard: Up/Down or k/j select, Right/Enter or l good/activate, Left/Esc/Backspace or h bad/cancel (vim keys); Esc leaves text editing.\n");
     out.push_str("- `invert-on-selected` (alias `invert_on_selected`) applies to `input`, `textarea`, and `number`.\n");
@@ -215,8 +205,8 @@ pub fn render_markdown_documentation() -> String {
             }
             out.push('\n');
         }
-        out.push_str("**Generated Rust access**\n\n");
-        for line in rust_access(spec) {
+        out.push_str("**Shared Rust model**\n\n");
+        for line in model_access(spec) {
             out.push_str(&format!("- {line}\n"));
         }
         out.push('\n');
@@ -315,7 +305,7 @@ pub fn render_terminal_documentation() -> String {
     out.push_str(&format!("\n{ANSI_BOLD}{ANSI_CYAN}Quick UI .qui Component Reference{ANSI_RESET}\n\n"));
     write_wrapped(
         &mut out,
-        "Quick UI is a swipe-first, monochrome menu framework for Sailfish OS and PC. UI screens are written in .qui files using plain lines with no curly braces. The compiler validates declarations at build time and generates typed Rust bindings.",
+        "Quick UI is a swipe-first, monochrome menu framework for Sailfish OS and PC. UI screens are written in .qui files using plain lines with no curly braces. The compiler validates declarations at build time; the shared Session interprets them at runtime.",
         "",
         false,
     );
@@ -332,7 +322,7 @@ pub fn render_terminal_documentation() -> String {
         write_wrapped(&mut out, &line, "", true);
     }
     for line in [
-        "Every component starts with a mandatory <id> (unique ASCII identifier). It generates the Rust property and callback names (<id>_...).",
+        "Every component starts with a mandatory <id> (unique ASCII identifier). It identifies the item in the shared UiState and bridge protocol.",
         "Optional boolean properties are written true/false; string values are quoted with \"...\".",
         "PC keyboard: Up/Down or k/j select, Right/Enter or l good/activate, Left/Esc/Backspace or h bad/cancel (vim keys); Esc leaves text editing.",
         "invert-on-selected (alias invert_on_selected) applies to input, textarea, and number.",
@@ -377,8 +367,8 @@ pub fn render_terminal_documentation() -> String {
         if !any_optional {
             out.push_str("  None.\n");
         }
-        out.push_str(&format!("{ANSI_BOLD}Rust access{ANSI_RESET}\n"));
-        for line in rust_access(spec) {
+        out.push_str(&format!("{ANSI_BOLD}Shared Rust model{ANSI_RESET}\n"));
+        for line in model_access(spec) {
             write_wrapped(&mut out, &line, "", true);
         }
     }

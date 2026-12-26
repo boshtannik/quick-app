@@ -1,4 +1,4 @@
-//! Slint-free Sailfish Maliit peer D-Bus bridge.
+//! Sailfish Maliit peer D-Bus bridge.
 //!
 //! Maliit callbacks run on zbus's thread. They only enqueue [`ImeEvent`]s;
 //! the native renderer event-loop thread dispatches them.
@@ -126,8 +126,8 @@ pub enum ImeKey {
 #[derive(Clone, Debug)]
 pub enum ImeEvent {
     /// A final string from Maliit. `replacement` is byte-relative to the
-    /// focused field's current cursor (Slint-compatible); `replace_range` and
-    /// `cursor_position` are absolute byte offsets in the reported text.
+    /// focused field's current cursor; `replace_range` and `cursor_position`
+    /// are absolute byte offsets in the reported text.
     Commit {
         text: String,
         replacement: Option<std::ops::Range<i32>>,
@@ -201,9 +201,9 @@ struct Replacement {
 /// Resolve Maliit's UTF-16 replacement against the last reported caret.
 ///
 /// `replaceStart` is relative to the reported cursor. FUTO deletes a word as
-/// a negative start plus a length reaching the caret; Slint can apply that as
-/// one `CommitComposition` replacement range, so no grapheme-by-grapheme
-/// Backspace synthesis is needed.
+/// a negative start plus a length reaching the caret; the editor applies that
+/// as one replacement range, so no grapheme-by-grapheme Backspace synthesis is
+/// needed.
 fn replacement(
     text: &str,
     cursor_byte: usize,

@@ -23,7 +23,7 @@ pub struct Label {
     pub text: Text,
 }
 
-/// Selectable menu row that runs a Rust callback or opens a submenu.
+/// Selectable menu row that performs an action or opens a submenu.
 pub struct Action {
     /// Unique component id; also names the callback.
     pub id: Identifier,
@@ -87,7 +87,7 @@ pub struct Input {
     pub value: Option<Text>,
     /// `underlined` (default), `bordered`, or `none`. Decoration is shown only when selected.
     pub style: Option<InputStyle>,
-    /// Maximum character count; default 128; edits are truncated in Rust hook.
+    /// Maximum character count; default 128; edits are truncated by the shared session.
     pub max_length: Option<PositiveInt>,
     /// Invert background/text colors when selected; default false. Underscore alias `invert_on_selected` is accepted.
     pub invert_on_selected: Option<Bool>,
@@ -127,7 +127,7 @@ pub struct Number {
     pub invert_on_selected: Option<Bool>,
 }
 
-/// Single-choice picker row. Opens a focused picker overlay; right selects, left cancels. Generates a Rust enum.
+/// Single-choice picker row. Opens a focused picker overlay; right selects, left cancels.
 pub struct Choice {
     /// Unique component id.
     pub id: Identifier,
@@ -139,7 +139,7 @@ pub struct Choice {
     pub value: Option<Index>,
 }
 
-/// Multi-choice picker. Opens a toggle list; right toggles the highlighted option, left closes. Generates a Rust bool-field struct.
+/// Multi-choice picker. Opens a toggle list; right toggles the highlighted option, left closes.
 pub struct Multi {
     /// Unique component id.
     pub id: Identifier,

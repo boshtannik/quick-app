@@ -3,6 +3,14 @@
 pub use crate::font_data::{GLYPHS, GLYPH_HEIGHT, GLYPH_WIDTH};
 
 pub fn glyph(character: char) -> &'static [u8; GLYPH_HEIGHT as usize] {
+    let character = match character {
+        '·' | '•' => '.',
+        '—' | '–' => '-',
+        '‘' | '’' => '\'',
+        '“' | '”' => '"',
+        '…' => '.',
+        other => other,
+    };
     let code = character as u32;
     let index = if (32..=126).contains(&code) {
         (code - 32) as usize
@@ -29,5 +37,6 @@ mod tests {
         assert_eq!(text_width("AB", 2), 32);
         assert_eq!(text_height(2), 24);
         assert_eq!(glyph('?'), glyph('é'));
+        assert_eq!(glyph('·'), glyph('.'));
     }
 }

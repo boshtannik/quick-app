@@ -1,8 +1,7 @@
-//! Platform services shared by Quick App native backends.
+//! Platform services shared by Quick App native frontends.
 //!
-//! Kept free of Slint and UI toolkit types so the old Slint backend and the
-//! Slint-free SDL2 renderer can use the same audio, vibration and (later) IME
-//! implementation during the migration.
+//! Contains SDL audio playback, Sailfish ngfd vibration, and the Sailfish
+//! Maliit D-Bus input-method bridge, kept independent of renderer types.
 
 pub mod audio;
 pub mod feedback;

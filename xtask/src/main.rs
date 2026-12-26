@@ -432,6 +432,7 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
     let mut dirs = vec![
         stage.join("usr/bin"),
         stage.join("usr/share/applications"),
+        stage.join("usr/share").join(&m.id),
         spec_dir.clone(),
         rpm_dir.clone(),
     ];
@@ -490,7 +491,7 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
             .join(&stage)
     };
     let spec = format!(
-        "%global debug_package %{{nil}}\n%global __strip /bin/true\n%define _build_id_links none\n%define _stage {stage}\n\nName: {id}\nVersion: {version}\nRelease: 1\nSummary: {summary}\nLicense: {license}\nExclusiveArch: aarch64\n\n%description\n{summary}\n\n%prep\n\n%build\n\n%install\nmkdir -p %{{buildroot}}/usr/bin\nmkdir -p %{{buildroot}}/usr/share/applications\ninstall -m 0755 %{{_stage}}/usr/bin/{bin} %{{buildroot}}/usr/bin/{bin}\ninstall -m 0644 %{{_stage}}/usr/share/applications/{id}.desktop %{{buildroot}}/usr/share/applications/{id}.desktop\n{icon_install}\n%files\n/usr/bin/{bin}\n/usr/share/applications/{id}.desktop\n{icon_files}",
+        "%global debug_package %{{nil}}\n%global __strip /bin/true\n%define _build_id_links none\n%define _stage {stage}\n\nName: {id}\nVersion: {version}\nRelease: 1\nSummary: {summary}\nLicense: {license}\nExclusiveArch: aarch64\n\n%description\n{summary}\n\n%prep\n\n%build\n\n%install\nmkdir -p %{{buildroot}}/usr/bin\nmkdir -p %{{buildroot}}/usr/share/applications\nmkdir -p %{{buildroot}}/usr/share/{id}\ninstall -m 0755 %{{_stage}}/usr/bin/{bin} %{{buildroot}}/usr/bin/{bin}\ninstall -m 0644 %{{_stage}}/usr/share/applications/{id}.desktop %{{buildroot}}/usr/share/applications/{id}.desktop\ncp -a %{{_stage}}/usr/share/{id}/. %{{buildroot}}/usr/share/{id}/\n{icon_install}\n%files\n/usr/bin/{bin}\n/usr/share/applications/{id}.desktop\n/usr/share/{id}\n{icon_files}",
         stage = stage_abs.display(),
         id = m.id,
         version = m.version,
@@ -504,6 +505,10 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
     if !dry {
         fs::copy(&local, stage.join("usr/bin").join(&bin))
             .map_err(|e| format!("stage binary: {e}"))?;
+        let share = stage.join("usr/share").join(&m.id);
+        copy_template_tree(&project_root().join("ui"), &share.join("ui"))?;
+        fs::copy(project_root().join("template.toml"), share.join("template.toml"))
+            .map_err(|e| format!("stage template.toml: {e}"))?;
         fs::write(&desktop_path, desktop).map_err(|e| format!("write desktop: {e}"))?;
         fs::write(&spec_path, spec).map_err(|e| format!("write spec: {e}"))?;
         let check = Command::new("rpmbuild")
@@ -683,7 +688,7 @@ fn rename_template_icons(root: &Path, old_id: &str, new_id: &str) -> Result<(), 
                 .map_err(|e| format!("rename {}: {e}", from.display()))?;
         }
     }
-    let sdl = root.join("crates/quick-ui-backend/src/sdl.rs");
+    let sdl = root.join("crates/quick-ui-renderer/src/sdl.rs");
     if let Ok(text) = fs::read_to_string(&sdl) {
         let old_marker = format!("assets/icons/{old_id}.bmp");
         if text.contains(&old_marker) {
@@ -856,12 +861,6 @@ fn main_run() -> Result<(), String> {
         "check" => {
             cargo(
                 &project_root(),
-                &["test", "-p", "quick-ui-backend", "--lib"],
-                None,
-                dry,
-            )?;
-            cargo(
-                &project_root(),
                 &[
                     "test",
                     "-p",
@@ -901,18 +900,6 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
-        "sdl2" => cargo(
-            &project_root(),
-            &[
-                "run",
-                "--package",
-                "quick-ui-renderer",
-                "--bin",
-                "quick-ui-sdl2",
-            ],
-            None,
-            dry,
-        ),
         "web" => {
             let port = option_spec(rest, &cli::PORT).unwrap_or_else(|| "8080".to_string());
             let port = port.as_str();

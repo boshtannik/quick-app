@@ -640,3 +640,28 @@ cursor-at-end, dots/navigation, and audio is still pending.
   and `framework/quick_ui.slint` are untouched in this step.
 - Extended `./do check` to include the renderer tests; updated TODO/README/
   ARCHITECTURE with the migration status.
+
+## 2026-12-26 — complete Slint removal and switch native app/RPM to SDL2
+
+- Extracted `quick-ui-platform` (SDL audio, Sailfish vibration and Maliit IME
+  bridge) and moved the SDL2 renderer to it; added SDL2 text editor handling,
+  caret drawing, IME commit/key/area events and runtime sound/vibration/FPS
+  sync in `crates/quick-ui-renderer`.
+- Switched the root `quick-ui` binary to compile the validated `.qui` program
+  into the shared `Session` and run the SDL2-native renderer. `src/platform.rs`
+  locates UI data in development or installed layouts and selects desktop
+  (480x800) vs Sailfish (720x1280, scale 3) presets. The renderer sets a logical
+  canvas size and handles resize, icon, mouse/touch/swipe, keyboard and IME.
+- Removed the Slint/FemtoVG backend (`crates/quick-ui-backend`), the Slint
+  component library (`framework/quick_ui.slint`), the root Slint/Slint-build
+  dependencies and the `quick-ui-sdl2` experimental binary/`./do sdl2` command.
+  The `.qui` compiler now only parses/validates/docs; Slint code generation is
+  gone and `build.rs` validates declarations at build time.
+- Updated RPM packaging to install UI data under `/usr/share/<app-id>/` so
+  installed binaries locate `ui/screens/main.qui`; verified `./do rpm build`
+  produces a 716 KB aarch64 RPM linking only SDL2/libc/libgcc, and verified
+  `./do new` projects outside `/home/jack/w` now build without a sibling Slint
+  checkout.
+- Updated README, PLAN, ARCHITECTURE and TODO to describe the SDL2-native
+  framework; `./do check` passes across platform, compiler, bridge, renderer,
+  web/tui/mesh and xtask suites.

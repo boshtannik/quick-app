@@ -1,8 +1,8 @@
 //! Toolkit-agnostic menu state machine for the `.qui` program.
 //!
-//! It mirrors the behaviour of the generated Slint menu code (selection,
-//! toggles, sliders, inputs, choosers, pickers, acceleration/calm return,
-//! menu history, theme, sound cues) so frontends can share the same semantics.
+//! It implements the shared menu semantics (selection, toggles, sliders,
+//! inputs, choosers, pickers, acceleration/calm return, menu history, theme,
+//! sound cues) so native and remote frontends behave identically.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

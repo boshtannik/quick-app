@@ -1,92 +1,101 @@
-//! Choose the PC or Sailfish runtime preset by build target, mirroring the
-//! rust-glass template. No environment variables or phone-side hacks.
+//! Locate the application's UI data and choose its desktop/Sailfish preset.
 
-use quick_ui_backend::RuntimeOptions;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-#[cfg(target_arch = "aarch64")]
-const DCONF_PROGRAM: &str = "dconf";
-#[cfg(target_arch = "aarch64")]
-const PRIMARY_COLOR_KEY: &str = "/desktop/jolla/theme/color/primary";
-#[cfg(target_arch = "aarch64")]
-const COLOR_SCHEME_KEY: &str = "/desktop/jolla/theme/colorScheme";
-#[cfg(target_arch = "aarch64")]
-const COLOR_SCHEME_LIGHT_VALUE: &str = "1";
-#[cfg(target_arch = "aarch64")]
-const COLOR_SCHEME_DARK_VALUE: &str = "0";
-#[cfg(target_arch = "aarch64")]
-const LUMINANCE_THRESHOLD: f32 = 0.5;
-#[cfg(target_arch = "aarch64")]
-const RGB_CHANNEL_MAX: f32 = 255.0;
-#[cfg(target_arch = "aarch64")]
-const HEX_CHANNEL_LEN: usize = 2;
-#[cfg(target_arch = "aarch64")]
-const HEX_RGB_LEN: usize = 6;
-#[cfg(target_arch = "aarch64")]
-const HEX_RGB_WITH_ALPHA_LEN: usize = 8;
-#[cfg(target_arch = "aarch64")]
-const HEX_ALPHA_PREFIX_LEN: usize = 2;
+use quick_ui_renderer::NativeOptions;
 
-pub fn options() -> RuntimeOptions {
-    #[cfg(target_arch = "aarch64")]
-    {
-        let mut options = RuntimeOptions::sailfish();
-        if let Some(dark) = dark_mode() {
-            options.dark = dark;
-        }
-        options
-    }
-    #[cfg(not(target_arch = "aarch64"))]
-    {
-        RuntimeOptions::desktop()
-    }
+const DESKTOP_WIDTH: u32 = 480;
+const DESKTOP_HEIGHT: u32 = 800;
+const DESKTOP_SCALE: u32 = 1;
+const SAILFISH_WIDTH: u32 = 720;
+const SAILFISH_HEIGHT: u32 = 1280;
+const SAILFISH_SCALE: u32 = 3;
+
+fn has_ui(root: &Path) -> bool {
+    root.join("ui/screens/main.qui").is_file() && root.join("template.toml").is_file()
 }
 
-/// Detect Sailfish ambience scheme. Returns `Some(true)` for dark.
-#[cfg(target_arch = "aarch64")]
-fn dark_mode() -> Option<bool> {
-    if let Ok(output) = std::process::Command::new(DCONF_PROGRAM)
-        .args(["read", PRIMARY_COLOR_KEY])
-        .output()
-    {
-        let text = String::from_utf8_lossy(&output.stdout);
-        if let Some(rgb) = parse_dconf_color(&text) {
-            let luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-            return Some(luminance > LUMINANCE_THRESHOLD);
+/// Find the project data directory in development or installed layouts.
+pub fn project_root() -> Result<PathBuf, String> {
+    if let Ok(root) = env::var("QUICK_UI_ROOT") {
+        let path = PathBuf::from(root);
+        if has_ui(&path) {
+            return Ok(path);
         }
     }
-    if let Ok(output) = std::process::Command::new(DCONF_PROGRAM)
-        .args(["read", COLOR_SCHEME_KEY])
-        .output()
-    {
-        let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if value == COLOR_SCHEME_LIGHT_VALUE {
-            return Some(false);
+    if let Ok(exe) = env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            let candidate = bin_dir.join("../share").join(env!("CARGO_PKG_NAME"));
+            if has_ui(&candidate) {
+                return Ok(candidate.canonicalize().unwrap_or(candidate));
+            }
         }
-        if value == COLOR_SCHEME_DARK_VALUE {
-            return Some(true);
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if has_ui(&dev) {
+        return Ok(dev.canonicalize().unwrap_or(dev));
+    }
+    if let Ok(cwd) = env::current_dir() {
+        if has_ui(&cwd) {
+            return Ok(cwd.canonicalize().unwrap_or(cwd));
+        }
+    }
+    Err(format!(
+        "cannot find ui/screens/main.qui and template.toml; set QUICK_UI_ROOT"
+    ))
+}
+
+fn manifest_string(root: &Path, key: &str) -> Option<String> {
+    let text = fs::read_to_string(root.join("template.toml")).ok()?;
+    let mut in_app = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_app = line == "[app]";
+            continue;
+        }
+        if !in_app || line.starts_with('#') {
+            continue;
+        }
+        let (name, value) = line.split_once('=')?;
+        if name.trim() == key {
+            return Some(value.trim().trim_matches('"').to_string());
         }
     }
     None
 }
 
-#[cfg(target_arch = "aarch64")]
-fn parse_dconf_color(text: &str) -> Option<[f32; 3]> {
-    let text = text.trim().trim_matches('\'').trim_matches('"');
-    let hex = text.strip_prefix('#')?;
-    if hex.len() < HEX_RGB_LEN {
-        return None;
-    }
-    let hex = if hex.len() == HEX_RGB_WITH_ALPHA_LEN {
-        &hex[HEX_ALPHA_PREFIX_LEN..]
+pub fn app_version(root: &Path) -> Result<String, String> {
+    manifest_string(root, "version")
+        .or_else(|| Some(env!("CARGO_PKG_VERSION").to_string()))
+        .ok_or_else(|| "template.toml has no version".to_string())
+}
+
+pub fn native_options(root: &Path) -> Result<NativeOptions, String> {
+    let title = manifest_string(root, "name").unwrap_or_else(|| env!("CARGO_PKG_NAME").to_string());
+    let (width, height, scale) = if cfg!(target_arch = "aarch64") {
+        (SAILFISH_WIDTH, SAILFISH_HEIGHT, SAILFISH_SCALE)
     } else {
-        hex
+        (DESKTOP_WIDTH, DESKTOP_HEIGHT, DESKTOP_SCALE)
     };
-    let red = u8::from_str_radix(&hex[0..HEX_CHANNEL_LEN], 16).ok()? as f32 / RGB_CHANNEL_MAX;
-    let green =
-        u8::from_str_radix(&hex[HEX_CHANNEL_LEN..HEX_RGB_LEN], 16).ok()? as f32 / RGB_CHANNEL_MAX;
-    let blue =
-        u8::from_str_radix(&hex[HEX_RGB_LEN..HEX_RGB_LEN + HEX_CHANNEL_LEN], 16).ok()?
-            as f32
-            / RGB_CHANNEL_MAX;
-    Some([red, green, blue])
+    Ok(NativeOptions {
+        title,
+        width,
+        height,
+        scale,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_manifest_fields() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(manifest_string(&root, "id").as_deref(), Some("quick-ui"));
+        assert!(!app_version(&root).unwrap().is_empty());
+    }
 }

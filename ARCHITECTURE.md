@@ -1,12 +1,14 @@
 # Quick App Architecture
 
-**Status:** semantic bridge, web/TUI frontends, and three template architecture
-profiles are implemented. `crates/quick-app-core` owns the shared replicated
-`AppCore` state and profile enum; `crates/quick-ui-bridge` owns the JSON
-protocol, session state machine, HTTP server, ANSI renderer and terminal
-server; `crates/quick-ui-web` (`./do web`) and `crates/quick-ui-tui` (`./do
-tui`) are the client-server launchers; `crates/quick-ui-mesh` (`./do mesh`)
-runs a peer-synchronized node; and `./do new --arch
+**Status:** the native SDL2 frontend, semantic bridge, web/TUI frontends, and
+three template architecture profiles are implemented. `crates/quick-app-core`
+owns the shared replicated `AppCore` state and profile enum;
+`crates/quick-ui-bridge` owns the JSON protocol, session state machine, HTTP
+server, ANSI renderer and terminal server; `crates/quick-ui-renderer` draws the
+shared `UiState` directly with SDL2; `crates/quick-ui-platform` provides SDL
+audio, Sailfish vibration and Maliit IME; `crates/quick-ui-web` (`./do web`),
+`crates/quick-ui-tui` (`./do tui`) and `crates/quick-ui-renderer` /
+`crates/quick-ui-mesh` (`./do mesh`) are the launchers; and `./do new --arch
 monolith|client-server|mesh` scaffolds a project from the selected template
 profile. General pre-rendered display-list mode, MQTT/MODBUS/UART transports,
 and the other client adapters remain planned.
@@ -26,9 +28,9 @@ The same application should be able to work with:
 - a remote client connected over TCP/IP, HTTP, WebSocket, or an in-process
   loopback.
 
-The project is **not tied to Sailfish OS** and is **not tied to Slint** long
-term. The existing Slint/FemtoVG stack is the starting implementation, useful
-for prototyping and as one renderer adapter.
+The project is **not tied to Sailfish OS** and **not tied to a third-party UI
+toolkit**. The native adapter uses SDL2 directly for windowing, input,
+rendering, audio and platform services.
 
 Everything that runs in the core and Rust clients remains Rust, so safety and
 correctness guarantees are enforced at compile time and validated again at the
@@ -278,7 +280,7 @@ Correctness rules:
 
 | Client | Presentation | Input | Notes |
 |---|---|---|---|
-| Native Sailfish/PC | semantic or pre-rendered | touch/swipe/keys | current Quick UI/Slint baseline; eventually own renderer |
+| Native Sailfish/PC | semantic or pre-rendered | touch/swipe/keys | SDL2-native renderer implemented (`crates/quick-ui-renderer`) |
 | Web/HTML | semantic JSON/WS, or canvas display stream | browser events | JS or Rust→WASM client |
 | Android/iOS | semantic state | native touch/keys | Kotlin/Swift adapter; shared schema |
 | Embedded display/MCU | pre-rendered display list over UART | buttons/keypad | no GUI toolkit needed; bounded/no_std-friendly |
@@ -297,19 +299,18 @@ quick-app/
     quick-ui-web/          # implemented: client-server HTML launcher (./do web)
     quick-ui-tui/          # implemented: client-server ANSI launcher (./do tui)
     quick-ui-mesh/         # implemented: node-node mesh HTML launcher (./do mesh)
-    quick-ui-renderer/     # scaffold: Slint-free SDL2 renderer (./do sdl2)
-    quick-ui-compiler/     # implemented: .qui compiler/docs (future quick-app-ui)
-    quick-ui-backend/      # implemented: native Sailfish/PC renderer and platform glue
+    quick-ui-renderer/     # implemented: SDL2-native renderer (./do dev, RPM)
+    quick-ui-compiler/     # implemented: .qui parser/validator/docs
+    quick-ui-platform/     # implemented: SDL audio, Sailfish vibration/Maliit
     quick-app-protocol/    # planned: extracted shared typed protocol crate
-    quick-app-renderer/    # planned: own scene/display-list renderer
-  framework/               # current component library during transition
+    quick-app-renderer/    # planned: extracted scene/display-list renderer
   ui/                      # .qui screens for the sample app
   xtask/                   # ./do commands, including ./do new --arch
   ARCHITECTURE.md          # this document
 ```
 
-The existing `xtask`/`./do` entry point, build-time `.qui` validation, typed
-Rust bindings, tests, and template packaging are retained while the bridge
+The `xtask`/`./do` entry point, build-time `.qui` validation, shared typed
+protocol state, tests, and template packaging are retained while the bridge
 layers are introduced incrementally.
 
 ## 8. Safety model
@@ -317,7 +318,7 @@ layers are introduced incrementally.
 Core principles:
 
 - **Compile-time safety:** Rust core and Rust clients; `.qui` declarations
-  validated at build time before producing typed bindings.
+  validated at build time before running or packaging the app.
 - **Single source of truth:** UI components, protocol messages, and
   serialization types are defined once and reused/generated for both sides.
 - **Runtime validation:** protocol version, frame lengths, checksums, sequence
@@ -402,18 +403,16 @@ profiles in `template.toml`, while sharing the same `.qui` UI, compiler and
    buffers, CRC, reconnect/resync, and action input.
 9. **Additional clients:** generated schema or JSON/WS frontend (already
    prototyped in HTML); optional WASM client later; Android/iOS adapters.
-10. **Own renderer migration:** replace Slint/FemtoVG dependence with Quick
-    App's own Rust renderer and remove the Slint preview limitation. A first
-    Slint-free scaffold now exists in `crates/quick-ui-renderer` (`./do sdl2`):
-    SDL2 window/events, built-in bitmap font, and a `Canvas` drawing the shared
-    `UiState` directly. Remaining work is visual/input parity (layout, text
-    editing, pickers, audio) before making it the default native binary and
-    deleting the Slint codegen/dependencies.
+10. **SDL2-native renderer** (done): `crates/quick-ui-renderer` draws the shared
+    `UiState` directly with SDL2, owns window/input/IME/audio/vibration glue via
+    `crates/quick-ui-platform`, and is the default `./do dev` and RPM binary.
+    The `.qui` compiler no longer generates toolkit code; `Session` interprets
+    the validated program for every frontend.
 
 ## 11. Open questions to settle
 
-- Keep `.qui` as the primary UI language and keep Slint as optional temporary
-  renderer, or introduce the own scene model before bridge work?
+- Keep `.qui` as the primary UI language and evolve the direct SDL2 renderer,
+  or introduce a separate scene model before bridge work?
 - Exact trait signatures and whether the core/client interfaces should be
   `no_std`/async-friendly from day one.
 - Serialization stack per transport: JSON/HTTP vs postcard/CBOR/bincode/framed
@@ -435,7 +434,8 @@ Quick App starts as a fork of the Quick UI template and keeps its conventions:
 
 - plain-line `.qui` UI language with compile-time validation;
 - swipe-first monochrome interaction model;
-- Rust backend/compile-time-generated typed bindings;
+- Rust backend with shared typed bridge state and build-time declaration
+  validation;
 - `./do` project commands and portable RPM/tooling.
 
 The architectural addition is the **bridge + shared protocol boundary**, plus

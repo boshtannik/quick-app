@@ -15,17 +15,10 @@ members = ["xtask", "crates/*"]
 default-members = ["."]
 
 [dependencies]
-# Local path to the Slint checkout with the gesture fixes used by the backend.
-slint = { path = "../slint-sailfish/slint/api/rs/slint", default-features = false, features = [
-    "std",
-    "compat-1-2",
-    "renderer-femtovg",
-] }
-quick-app-core = { path = "crates/quick-app-core" }
-quick-ui-backend = { path = "crates/quick-ui-backend" }
+quick-ui-compiler = { path = "crates/quick-ui-compiler" }
+quick-ui-renderer = { path = "crates/quick-ui-renderer" }
 
 [build-dependencies]
-slint-build = { path = "../slint-sailfish/slint/api/rs/build" }
 quick-ui-compiler = { path = "crates/quick-ui-compiler" }
 
 [profile.release]

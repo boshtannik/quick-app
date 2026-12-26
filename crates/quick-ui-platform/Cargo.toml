@@ -4,7 +4,7 @@ version = "0.5.0"
 edition = "2021"
 license = "MIT OR GPL-3.0-or-later"
 publish = false
-description = "Platform services shared by Quick App native backends (SDL2 audio, Sailfish feedback, IME)"
+description = "Platform services for Quick App native frontends (SDL2 audio, Sailfish feedback, IME)"
 
 [dependencies]
 zbus = { version = "5.19", features = ["p2p"] }

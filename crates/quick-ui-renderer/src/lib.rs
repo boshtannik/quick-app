@@ -1,8 +1,7 @@
-//! SDL2-native renderer scaffold for Quick App.
+//! SDL2-native renderer for Quick App.
 //!
-//! This crate deliberately has no Slint dependency. It draws the shared
-//! `quick_ui_bridge::UiState` directly with SDL2 primitives and feeds normalized
-//! `ClientAction`s back into the session state machine.
+//! Draws the shared `quick_ui_bridge::UiState` directly with SDL2 primitives
+//! and feeds normalized `ClientAction`s back into the session state machine.
 
 pub mod canvas;
 pub mod draw;

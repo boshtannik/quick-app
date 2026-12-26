@@ -3,27 +3,28 @@
 All user requests are tracked here so we can follow them one by one.
 Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 
-## Architecture / no Slint
+## Architecture / SDL2-native framework
 
-- [~] **Remove Slint completely and build our own clean framework.**
-  The current prototype still uses Slint for the production native UI, but the
-  first Slint-free scaffold now exists in `crates/quick-ui-renderer` /
-  `./do sdl2` (SDL2 window/event loop, bitmap font, `Canvas` over `UiState`,
-  no Slint dependency). Still to do:
-  - reach visual/interaction parity (layout, text editing, pickers, audio) and
-    switch the default native app/binary to the renderer;
-  - own GPU renderer/UI engine (no Slint, no third-party UI/widget libraries);
-  - own text layout/rendering and own text-input/IME model;
-  - own declarative language (our `.qui` compiler is already ours, but must no
-    longer generate Slint code);
-  - own platform/input/window layer and Maliit integration, keeping SDL2 or
-    whatever minimal system layer we decide is allowed.
-- [ ] **No other dependencies.** Audit and remove third-party crates
-  (`slint`, `i-slint-*`, `zbus`, etc.) according to the final decision on which
-  OS/system libraries (e.g. SDL2/OpenGL/font rendering) are acceptable.
-- [ ] **Documentation must not claim Slint once removed.** Current `PLAN.md`
-  and `LOG.md` still mention Slint because the prototype really still uses it;
-  rewrite docs to describe only our own framework after the migration.
+- [x] **Remove Slint completely and build a toolkit-independent framework.**
+  The native app and RPM use `crates/quick-ui-renderer` on SDL2 directly:
+  - SDL2 window/events, built-in bitmap font, `Canvas` drawing the shared
+    `UiState` (layout, sliders, inputs, pickers, overlays, caret) with no Slint
+    dependency;
+  - text editing and Sailfish Maliit IME integration in `quick-ui-platform`
+    and `quick-ui-renderer`;
+  - `.qui` compiler validates declarations and no longer generates Slint code;
+    the shared `Session` interprets the program for all frontends;
+  - `./do dev` and `./do rpm build` produce/run the SDL2-native binary; the
+    RPM installs UI data under `/usr/share/<app-id>/`.
+- [ ] **Remaining native renderer polish:** verify visual/interaction parity on
+  the phone (font density, multiline input wrapping/caret, picker overlay
+  layout, keyboard resize/safe area) and tune bitmap font rendering.
+- [ ] **No other dependencies.** Audit third-party crates (`zbus`, etc.) and
+  keep only what is needed for OS services (SDL2, D-Bus) or justify/remove the
+  rest.
+- [x] **Documentation describes the SDL2 framework.** README, PLAN and
+  ARCHITECTURE no longer describe Slint as the renderer; `LOG.md` keeps the
+  historical migration trail.
 
 ## Rust compiler discipline / typing
 
@@ -64,10 +65,8 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   - `multi <id> "label" options="A,B,C" value="0,2"` (per-option bools/callback);
   - both open as chooser submenu overlays, use up/down/right/left, and show the
     back dot.
-- [x] Choice/multi generate typed Rust data (`quick_ui_model.rs`):
-  - choice -> Rust enum with `from_value` / `as_value` / `label` and `INITIAL`;
-  - multi -> Rust struct of bool fields with `from_flags` / `flags` /
-    `OPTION_LABELS`; examples update typed app state in `src/main.rs`.
+- [x] Choice/multi are represented in the shared `UiState`/overlay protocol;
+  built-in sample settings stay synchronized through `AppCore`.
 - [x] Choice rows show the selected option on the right before the dot; multi
   rows show `<number selected>/<number available>` (e.g. `2/2`) in that spot.
   Fixed multi count expression precedence so values show `2/2`, not `110/2`.
@@ -93,20 +92,17 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   by step (swipe up increases, swipe down decreases); bad/left swipe exits
   slider edit mode without changing the menu selection.
 - [x] Returning from a submenu preserves each menu's selected row position.
-- [x] Sound config passed at app initialization via
-  `RuntimeOptions { sound: SoundConfig { enabled, volume } }`; runtime
-  `set_sound_enabled` / `set_sound_volume` APIs back the Playground controls.
-- [x] Vibration mode implemented through Sailfish ngfd system D-Bus service
+- [x] Sound config is stored in `AppCore` and applied by the platform layer;
+  Playground controls update enabled state and volume live.
+- [x] Vibration mode is implemented through Sailfish ngfd system D-Bus service
   (`com.nokia.NonGraphicFeedback1.Backend`, interface
   `com.nokia.NonGraphicFeedback1`) with typed
-  `VibrationStrength { Weak, Normal, Strong }` and
-  `VibrationConfig { enabled, strength }` in `RuntimeOptions`; runtime
-  `set_vibration_enabled` / `set_vibration_strength`; `vibrate()` fires on UI
-  sound events. Playground Features/Vibro strength control it. Verified D-Bus
+  `VibrationStrength { Weak, Normal, Strong }`; Playground Features/Vibro
+  strength control it and vibration fires on UI sound events. Verified D-Bus
   calls directly on the phone return event ids; user confirmed pulses are felt
   and the named strengths are usable (`touch_weak` / `short` / `strong`).
 - [x] Input `max-length=<positive int>` property (default 128) with compiler
-  validation and Rust hook truncating text by character count; sample fields
+  validation and session truncation by character count; sample fields
   declare appropriate limits.
 - [x] Number inputs request numeric keyboard with both Qt hints
   (`ImhDigitsOnly | ImhPreferNumbers`) and Maliit `contentType=Number` (1).
@@ -135,24 +131,23 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   files and reusable fragments via `include`.
 - [x] Build-time parser/validator so invalid UI declarations fail the Rust
   build; tests in `crates/quick-ui-compiler`.
-- [ ] Port the compiler target from Slint codegen to the own framework's codegen
-  and update tests accordingly.
+- [x] Retire toolkit codegen from the compiler; `.qui` declarations now target
+  the shared runtime `Program`/`Session` model directly.
 - [x] README / publishing setup for the template; latest published release
   is `v0.5.0` "Qui example" (older releases removed).
 
 ## Verification checklist
 
 - [x] Compiler tests (parser, includes, validation, submenu targets,
-  choice/multi/input-style/max-length parsing; 6 tests).
-- [x] Backend tests (IME helpers, keyboard overlap, audio WAV parsing, sound
-  volume scaling; 13 tests).
+  choice/multi/input-style/max-length parsing; 12 tests).
+- [x] Platform tests (IME helpers, audio WAV parsing, sound volume scaling;
+  8 tests) and renderer drawing tests.
 - [x] Offscreen verification of keyboard arrows, hold-drag steps, reversal
   without lift, slider edit mode, chooser selection, title right alignment,
   back dot, submenu dot, slider filled progress, underlined inputs.
-- [x] `./do check` (13 backend tests + 6 compiler tests) and warning-free
-  aarch64 `./do rpm build` pass after this pass.
-- [x] Re-ran `./do check` (13 backend + 5 compiler tests) and warning-free
-  aarch64 `./do rpm build` after the latest changes.
+- [x] `./do check` passes (platform, compiler, bridge, renderer, web/tui/mesh
+  and xtask tests plus workspace checks) and warning-free aarch64
+  `./do rpm build` produces the SDL2-native RPM with UI data.
 - [ ] PC manual `./do dev` test.
 - [x] Phone test confirmed vibration works and named strength levels are usable
   (weak `touch_weak`, normal `short`, strong `strong`).
@@ -188,6 +183,6 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 - [ ] Add Android and iOS frontend adapters.
 - [ ] Add bridge conformance test suite/feature contract reporting with
   back-propagated bridge-completeness progress.
-- [ ] Replace Slint/FemtoVG preview with own Rust renderer.
+- [x] Replace the legacy renderer with the SDL2-native renderer.
 - Note: the new Quick App bridge release is not published yet; only the
   Sailfish OS template v0.5.0 is published.
