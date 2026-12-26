@@ -7,9 +7,9 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 
 - [x] **Remove Slint completely and build a toolkit-independent framework.**
   The native app and RPM use `crates/quick-ui-renderer` on SDL2 directly:
-  - SDL2 window/events, built-in bitmap font, `Canvas` drawing the shared
-    `UiState` (layout, sliders, inputs, pickers, overlays, caret) with no Slint
-    dependency;
+  - SDL2 window/events, embedded antialiased DejaVu Sans Condensed text
+    (`ab_glyph`), `Canvas` drawing the shared `UiState` (layout, sliders,
+    inputs, pickers, overlays, caret) with no Slint dependency;
   - text editing and Sailfish Maliit IME integration in `quick-ui-platform`
     and `quick-ui-renderer`;
   - `.qui` compiler validates declarations and no longer generates Slint code;
@@ -17,11 +17,11 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   - `./do dev` and `./do rpm build` produce/run the SDL2-native binary; the
     RPM installs UI data under `/usr/share/<app-id>/`.
 - [ ] **Remaining native renderer polish:** verify visual/interaction parity on
-  the phone (font density, multiline input wrapping/caret, picker overlay
-  layout, keyboard resize/safe area) and tune bitmap font rendering.
-- [ ] **No other dependencies.** Audit third-party crates (`zbus`, etc.) and
-  keep only what is needed for OS services (SDL2, D-Bus) or justify/remove the
-  rest.
+  the phone (multiline input wrapping/caret, picker overlay layout, keyboard
+  resize/safe area) and tune font sizes/weights.
+- [ ] **No other dependencies.** Audit third-party crates (`zbus`, `ab_glyph`,
+  etc.) and keep only what is needed for OS services (SDL2, D-Bus) and font
+  rasterization, or justify/remove the rest.
 - [x] **Documentation describes the SDL2 framework.** README, PLAN and
   ARCHITECTURE no longer describe Slint as the renderer; `LOG.md` keeps the
   historical migration trail.

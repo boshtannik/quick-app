@@ -32,7 +32,7 @@ impl Default for Metrics {
             row_padding: 12,
             row_spacing: 6,
             title_height: 64,
-            label_height: 40,
+            label_height: 52,
             row_height: 44,
             input_height: 68,
             input_multiline_height: 140,
@@ -66,22 +66,38 @@ fn text_center_y(canvas: &mut impl Canvas, text: &str, x: i32, center_y: i32, sc
 }
 
 fn fit_text(text: &str, max_width: i32, scale: i32) -> String {
-    let glyph_width = font::GLYPH_WIDTH * scale.max(1);
-    let max_chars = (max_width / glyph_width).max(0) as usize;
-    let count = text.chars().count();
-    if count <= max_chars {
+    if max_width <= 0 {
+        return String::new();
+    }
+    if font::text_width(text, scale) <= max_width {
         return text.to_string();
     }
-    if max_chars <= 3 {
-        return ".".repeat(max_chars);
+    let ellipsis = "...";
+    let ellipsis_width = font::text_width(ellipsis, scale);
+    if ellipsis_width > max_width {
+        return ".".repeat((max_width / font::text_width(".", scale).max(1)).max(0) as usize);
     }
-    let mut out: String = text.chars().take(max_chars - 3).collect();
-    out.push_str("...");
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let mut candidate = out.clone();
+        candidate.push(ch);
+        let width = font::text_width(&candidate, scale);
+        if width + ellipsis_width > max_width {
+            break;
+        }
+        out = candidate;
+        used += 1;
+    }
+    if used == 0 && !text.is_empty() {
+        return ellipsis.to_string();
+    }
+    out.push_str(ellipsis);
     out
 }
 
-fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
-    let max_chars = max_chars.max(1);
+fn wrap_text(text: &str, max_width: i32, scale: i32) -> Vec<String> {
+    let max_width = max_width.max(1);
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         if paragraph.is_empty() {
@@ -90,35 +106,29 @@ fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
         }
         let mut current = String::new();
         for word in paragraph.split_whitespace() {
-            let word_len = word.chars().count();
-            if current.is_empty() {
-                if word_len <= max_chars {
-                    current.push_str(word);
-                } else {
-                    let chars: Vec<char> = word.chars().collect();
-                    for chunk in chars.chunks(max_chars) {
-                        if !current.is_empty() {
-                            lines.push(std::mem::take(&mut current));
-                        }
-                        current.extend(chunk);
-                    }
-                }
-            } else if current.chars().count() + 1 + word_len <= max_chars {
-                current.push(' ');
-                current.push_str(word);
+            let candidate = if current.is_empty() {
+                word.to_string()
             } else {
+                format!("{current} {word}")
+            };
+            if font::text_width(&candidate, scale) <= max_width {
+                current = candidate;
+                continue;
+            }
+            if !current.is_empty() {
                 lines.push(std::mem::take(&mut current));
-                if word_len <= max_chars {
-                    current.push_str(word);
-                } else {
-                    let chars: Vec<char> = word.chars().collect();
-                    for chunk in chars.chunks(max_chars) {
-                        if !current.is_empty() {
-                            lines.push(std::mem::take(&mut current));
-                        }
-                        current.extend(chunk);
-                    }
+            }
+            if font::text_width(word, scale) <= max_width {
+                current.push_str(word);
+                continue;
+            }
+            for ch in word.chars() {
+                let mut candidate = current.clone();
+                candidate.push(ch);
+                if font::text_width(&candidate, scale) > max_width && !current.is_empty() {
+                    lines.push(std::mem::take(&mut current));
                 }
+                current.push(ch);
             }
         }
         if !current.is_empty() || paragraph.is_empty() {
@@ -139,10 +149,8 @@ fn draw_wrapped_centered(
     color: Color,
     max_lines: usize,
 ) {
-    let glyph_width = font::GLYPH_WIDTH * scale.max(1);
-    let max_chars = ((rect.w.max(0) / glyph_width).max(0)) as usize;
-    let line_height = font::text_height(scale) + 3;
-    let lines = wrap_text(text, max_chars);
+    let line_height = font::line_step(scale);
+    let lines = wrap_text(text, rect.w, scale);
     let visible = lines.len().min(max_lines.max(1));
     let total = visible as i32 * line_height - 3;
     let mut y = rect.y + (rect.h - total).max(0) / 2;
@@ -561,10 +569,6 @@ fn clamp_boundary(text: &str, mut byte: usize) -> usize {
     byte
 }
 
-fn input_lines(text: &str, max_chars: usize) -> Vec<String> {
-    wrap_text(text, max_chars)
-}
-
 fn draw_input(
     canvas: &mut impl Canvas,
     item: &ItemState,
@@ -612,17 +616,20 @@ fn draw_input(
     if style == "bordered" && *selected {
         canvas.stroke_rect(box_rect, 2, ink);
     }
-    let max_chars = ((box_rect.w - 12).max(0) / (font::GLYPH_WIDTH * m.body_scale)) as usize;
+    let text_width = (box_rect.w - 12).max(0);
     let caret_active = caret.is_some_and(|caret| caret.id == id.as_str());
     if *multiline {
         let lines = if text.is_empty() {
-            wrap_text(placeholder, max_chars.max(1))
+            wrap_text(placeholder, text_width, m.body_scale)
         } else {
-            input_lines(text, max_chars.max(1))
+            wrap_text(text, text_width, m.body_scale)
         };
         let line_height = font::text_height(m.body_scale) + 4;
         let mut y = box_rect.y + 6;
-        for line in lines.iter().take(((box_rect.h - 6).max(0) / line_height.max(1)) as usize) {
+        for line in lines
+            .iter()
+            .take(((box_rect.h - 6).max(0) / line_height.max(1)) as usize)
+        {
             canvas.draw_text(
                 line,
                 box_rect.x + 6,
@@ -640,7 +647,7 @@ fn draw_input(
     } else {
         let placeholder_active = text.is_empty();
         let shown = if placeholder_active { placeholder.as_str() } else { text.as_str() };
-        let shown = fit_text(shown, box_rect.w - 12, m.body_scale);
+        let shown = fit_text(shown, text_width, m.body_scale);
         text_center_y(
             canvas,
             &shown,
@@ -657,8 +664,7 @@ fn draw_input(
         if let Some(caret) = caret.filter(|caret| caret.id == id.as_str()) {
             let max_bytes = text.len().min(caret.byte);
             let prefix = &text[..clamp_boundary(text, max_bytes)];
-            let char_count = prefix.chars().count() as i32;
-            let caret_x = box_rect.x + 6 + char_count * font::GLYPH_WIDTH * m.body_scale;
+            let caret_x = box_rect.x + 6 + font::text_width(prefix, m.body_scale);
             let caret_height = box_rect.h - 12;
             canvas.fill_rect(
                 Rect::new(
@@ -673,12 +679,13 @@ fn draw_input(
     }
     if *multiline && caret_active {
         let prefix = &text[..clamp_boundary(text, caret.map(|c| c.byte).unwrap_or(text.len()))];
-        let typed = prefix.chars().filter(|ch| *ch != '\n').count() as i32;
-        let line = (typed * font::GLYPH_WIDTH * m.body_scale / (box_rect.w - 12).max(1))
-            .min(((box_rect.h - 30) / (font::text_height(m.body_scale) + 4)).max(0));
-        let column = typed * font::GLYPH_WIDTH * m.body_scale
-            - line * (box_rect.w - 12).max(1);
-        let caret_y = box_rect.y + 6 + line * (font::text_height(m.body_scale) + 4);
+        let lines = wrap_text(prefix, text_width, m.body_scale);
+        let line_index = lines.len().saturating_sub(1) as i32;
+        let column = font::text_width(lines.last().map(String::as_str).unwrap_or(""), m.body_scale);
+        let line_height = font::text_height(m.body_scale) + 4;
+        let max_line = ((box_rect.h - 30) / line_height.max(1)).max(0);
+        let line = line_index.min(max_line);
+        let caret_y = box_rect.y + 6 + line * line_height;
         canvas.fill_rect(
             Rect::new(
                 (box_rect.x + 6 + column).min(box_rect.right() - 4),

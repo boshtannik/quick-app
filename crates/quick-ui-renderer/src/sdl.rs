@@ -1,8 +1,10 @@
 //! SDL2-native window, input loop and canvas.
 
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::time::Duration;
 
+use ab_glyph::{Font, ScaleFont};
 use quick_app_core::VibrationStrength as CoreVibrationStrength;
 use quick_ui_bridge::{ClientAction, ItemState, Session, SoundName, UiState};
 use quick_ui_compiler::Program;
@@ -10,11 +12,13 @@ use quick_ui_platform::audio::{self, Sound};
 use quick_ui_platform::feedback::{self, VibrationStrength};
 use quick_ui_platform::ime::{ImeEvent, ImeInputType, ImeKey, ImeProperties, MaliitBridge};
 
-use crate::canvas::{Canvas, Color, Rect};
+use crate::canvas::{Canvas, Color, Rect, TextAlign};
 use crate::draw::{draw_ui_with_caret, Caret};
+use crate::font;
 
 type SdlWindow = c_void;
 type SdlRenderer = c_void;
+type SdlTexture = c_void;
 
 const SDL_INIT_VIDEO: u32 = 0x0000_0020;
 const SDL_WINDOWPOS_CENTERED: c_int = 0x2FFF_0000;
@@ -23,6 +27,9 @@ const SDL_WINDOW_RESIZABLE: u32 = 0x0000_0020;
 const SDL_RENDERER_ACCELERATED: u32 = 0x0000_0002;
 const SDL_RENDERER_PRESENTVSYNC: u32 = 0x0000_0004;
 const SDL_BLENDMODE_BLEND: c_int = 1;
+const SDL_TEXTUREACCESS_STATIC: c_int = 0;
+/// `SDL_PIXELFORMAT_RGBA32` on little-endian targets (RGBA byte order).
+const SDL_PIXELFORMAT_RGBA32: u32 = 376_840_196;
 
 const SDL_QUIT: u32 = 0x100;
 const SDL_WINDOWEVENT: u32 = 0x200;
@@ -194,7 +201,12 @@ extern "C" {
     fn SDL_SetRenderDrawColor(renderer: *mut SdlRenderer, r: u8, g: u8, b: u8, a: u8) -> c_int;
     fn SDL_RenderClear(renderer: *mut SdlRenderer) -> c_int;
     fn SDL_RenderFillRect(renderer: *mut SdlRenderer, rect: *const SdlRect) -> c_int;
-    fn SDL_RenderSetLogicalSize(renderer: *mut SdlRenderer, w: c_int, h: c_int) -> c_int;
+    fn SDL_RenderCopy(
+        renderer: *mut SdlRenderer,
+        texture: *mut SdlTexture,
+        srcrect: *const SdlRect,
+        dstrect: *const SdlRect,
+    ) -> c_int;
     fn SDL_RenderPresent(renderer: *mut SdlRenderer);
     fn SDL_PollEvent(event: *mut SdlEvent) -> c_int;
     fn SDL_Delay(ms: u32);
@@ -202,6 +214,22 @@ extern "C" {
     fn SDL_LoadBMP_RW(src: *mut c_void, freesrc: c_int) -> *mut c_void;
     fn SDL_SetWindowIcon(window: *mut SdlWindow, icon: *mut c_void);
     fn SDL_FreeSurface(surface: *mut c_void);
+    fn SDL_CreateTexture(
+        renderer: *mut SdlRenderer,
+        format: u32,
+        access: c_int,
+        w: c_int,
+        h: c_int,
+    ) -> *mut SdlTexture;
+    fn SDL_DestroyTexture(texture: *mut SdlTexture);
+    fn SDL_SetTextureBlendMode(texture: *mut SdlTexture, blend_mode: c_int) -> c_int;
+    fn SDL_SetTextureColorMod(texture: *mut SdlTexture, r: u8, g: u8, b: u8) -> c_int;
+    fn SDL_UpdateTexture(
+        texture: *mut SdlTexture,
+        rect: *const c_void,
+        pixels: *const c_void,
+        pitch: c_int,
+    ) -> c_int;
 }
 
 const WINDOW_ICON_BMP: &[u8] = include_bytes!("../../../assets/icons/quick-ui.bmp");
@@ -324,9 +352,6 @@ impl SdlContext {
                 return Err(error);
             }
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            let (logical_width, logical_height) =
-                logical_size(options.width as i32, options.height as i32, options.scale);
-            SDL_RenderSetLogicalSize(renderer, logical_width, logical_height);
             Ok(Self { window, renderer })
         }
     }
@@ -346,8 +371,91 @@ impl Drop for SdlContext {
     }
 }
 
+struct CachedGlyph {
+    texture: *mut SdlTexture,
+    offset_x: i32,
+    offset_y: i32,
+    width: i32,
+    height: i32,
+}
+
+struct GlyphCache {
+    renderer: *mut SdlRenderer,
+    glyphs: HashMap<(char, u16), Option<CachedGlyph>>,
+}
+
+impl GlyphCache {
+    fn new(renderer: *mut SdlRenderer) -> Self {
+        Self {
+            renderer,
+            glyphs: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, character: char, px_size: u16) -> Option<&CachedGlyph> {
+        let key = (character, px_size);
+        if !self.glyphs.contains_key(&key) {
+            let glyph = self.create(character, px_size);
+            self.glyphs.insert(key, glyph);
+        }
+        self.glyphs.get(&key).and_then(Option::as_ref)
+    }
+
+    fn create(&self, character: char, px_size: u16) -> Option<CachedGlyph> {
+        let raster = font::rasterize(character, f32::from(px_size))?;
+        let mut pixels = Vec::with_capacity((raster.width * raster.height * 4) as usize);
+        for coverage in &raster.coverage {
+            pixels.extend_from_slice(&[255, 255, 255, *coverage]);
+        }
+        unsafe {
+            let texture = SDL_CreateTexture(
+                self.renderer,
+                SDL_PIXELFORMAT_RGBA32,
+                SDL_TEXTUREACCESS_STATIC,
+                raster.width,
+                raster.height,
+            );
+            if texture.is_null() {
+                return None;
+            }
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            SDL_UpdateTexture(
+                texture,
+                std::ptr::null(),
+                pixels.as_ptr().cast(),
+                raster.width * 4,
+            );
+            Some(CachedGlyph {
+                texture,
+                offset_x: raster.offset_x,
+                offset_y: raster.offset_y,
+                width: raster.width,
+                height: raster.height,
+            })
+        }
+    }
+
+    fn clear(&mut self) {
+        for (_, glyph) in self.glyphs.drain() {
+            if let Some(glyph) = glyph {
+                unsafe {
+                    SDL_DestroyTexture(glyph.texture);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for GlyphCache {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 struct SdlCanvas<'a> {
     renderer: &'a mut SdlRenderer,
+    scale: i32,
+    glyphs: &'a mut GlyphCache,
 }
 
 impl Canvas for SdlCanvas<'_> {
@@ -355,15 +463,78 @@ impl Canvas for SdlCanvas<'_> {
         if rect.w <= 0 || rect.h <= 0 {
             return;
         }
+        let scale = self.scale.max(1);
         let rect = SdlRect {
-            x: rect.x,
-            y: rect.y,
-            w: rect.w,
-            h: rect.h,
+            x: rect.x * scale,
+            y: rect.y * scale,
+            w: rect.w * scale,
+            h: rect.h * scale,
         };
         unsafe {
             SDL_SetRenderDrawColor(self.renderer, color.r, color.g, color.b, color.a);
             SDL_RenderFillRect(self.renderer, &rect);
+        }
+    }
+
+    fn draw_text(
+        &mut self,
+        text: &str,
+        x: i32,
+        y: i32,
+        scale: i32,
+        color: Color,
+        align: TextAlign,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let physical_scale = self.scale.max(1) as f32;
+        let width = font::text_width(text, scale);
+        let start_x = match align {
+            TextAlign::Left => x,
+            TextAlign::Center => x - width / 2,
+            TextAlign::Right => x - width,
+        };
+        let px_size = (font::pixel_size(scale) * physical_scale)
+            .round()
+            .clamp(1.0, 512.0) as u16;
+        let px_size_f = f32::from(px_size);
+        let scaled = font::font().as_scaled(px_size_f);
+        let baseline_y = y as f32 * physical_scale + scaled.ascent();
+        let mut pen_x = start_x as f32 * physical_scale;
+        let mut previous = None;
+        for character in text.chars() {
+            let id = scaled.glyph_id(character);
+            if let Some(previous) = previous {
+                pen_x += scaled.kern(previous, id);
+            }
+            let advance = scaled.h_advance(id);
+            if character == '\n' {
+                pen_x = start_x as f32 * physical_scale;
+                previous = None;
+                continue;
+            }
+            if !character.is_whitespace() && character != '\r' {
+                if let Some(glyph) = self.glyphs.get(character, px_size) {
+                    unsafe {
+                        SDL_SetTextureColorMod(glyph.texture, color.r, color.g, color.b);
+                        let dest = SdlRect {
+                            x: pen_x.round() as i32 + glyph.offset_x,
+                            y: baseline_y.round() as i32 + glyph.offset_y,
+                            w: glyph.width,
+                            h: glyph.height,
+                        };
+                        SDL_RenderCopy(
+                            self.renderer,
+                            glyph.texture,
+                            std::ptr::null(),
+                            &dest,
+                        );
+                    }
+                }
+            }
+            pen_x += advance;
+            previous = Some(id);
         }
     }
 }
@@ -675,6 +846,7 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
     let mut physical_width = options.width as i32;
     let mut physical_height = options.height as i32;
     let (mut width, mut height) = logical_size(physical_width, physical_height, scale);
+    let mut glyphs = GlyphCache::new(context.renderer);
     let mut swipe = Swipe::default();
     let mut dirty = true;
     let mut actions = Vec::new();
@@ -704,9 +876,6 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
                                 logical_size(physical_width, physical_height, scale);
                             width = next_width;
                             height = next_height;
-                            unsafe {
-                                SDL_RenderSetLogicalSize(context.renderer, width, height);
-                            }
                             dirty = true;
                         }
                         SDL_WINDOWEVENT_CLOSE => quit = true,
@@ -904,6 +1073,8 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
             });
             let mut canvas = SdlCanvas {
                 renderer: unsafe { &mut *context.renderer },
+                scale: scale as i32,
+                glyphs: &mut glyphs,
             };
             unsafe {
                 SDL_SetRenderDrawColor(context.renderer, 0, 0, 0, 255);
@@ -930,6 +1101,7 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
             unsafe { SDL_Delay(POLL_DELAY_MS) };
         }
     }
+    glyphs.clear();
     bridge.stop();
     Ok(())
 }
@@ -987,4 +1159,5 @@ mod tests {
         assert_eq!(logical_size(480, 800, 1), (480, 800));
         assert_eq!(logical_size(0, 0, 0), (1, 1));
     }
+
 }

@@ -1,7 +1,5 @@
 //! Minimal immediate-mode canvas used by the native renderer.
 
-use crate::font;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color {
     pub r: u8,
@@ -65,33 +63,7 @@ pub enum TextAlign {
 pub trait Canvas {
     fn fill_rect(&mut self, rect: Rect, color: Color);
 
-    fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: Color, align: TextAlign) {
-        let width = font::text_width(text, scale);
-        let mut cursor = match align {
-            TextAlign::Left => x,
-            TextAlign::Center => x - width / 2,
-            TextAlign::Right => x - width,
-        };
-        for character in text.chars() {
-            let glyph = font::glyph(character);
-            for (row, bits) in glyph.iter().enumerate() {
-                for column in 0..font::GLYPH_WIDTH {
-                    if bits & (1 << (7 - column)) != 0 {
-                        self.fill_rect(
-                            Rect::new(
-                                cursor + column * scale,
-                                y + row as i32 * scale,
-                                scale,
-                                scale,
-                            ),
-                            color,
-                        );
-                    }
-                }
-            }
-            cursor += font::GLYPH_WIDTH * scale;
-        }
-    }
+    fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: Color, align: TextAlign);
 
     fn fill_circle(&mut self, center_x: i32, center_y: i32, radius: i32, color: Color) {
         for dy in -radius..=radius {

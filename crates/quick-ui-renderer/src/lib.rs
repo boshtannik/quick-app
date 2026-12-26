@@ -6,7 +6,6 @@
 pub mod canvas;
 pub mod draw;
 pub mod font;
-mod font_data;
 pub mod sdl;
 
 pub use canvas::{Canvas, Color, Rect, TextAlign, BLACK, TRANSPARENT, WHITE};

@@ -324,8 +324,10 @@ under `ui/screens/parts/`, then run `./do dev`.
 - `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
   `/api/mesh/state` snapshot synchronization.
 - `crates/quick-ui-renderer` — SDL2-native renderer used by `./do dev` and the
-  RPM: window/events, built-in bitmap font, direct drawing of the shared
-  `UiState`, text editing/IME integration and touch/keyboard swipes.
+  RPM: window/events, embedded antialiased DejaVu Sans Condensed text rendered
+  with pure-Rust `ab_glyph`, direct drawing of the shared `UiState`, text
+  editing/IME integration and touch/keyboard swipes.
+- `assets/fonts/` — embedded DejaVu Sans Condensed font and its license file.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
 - `src/main.rs` — app entry point; `src/platform.rs` locates UI data and picks
@@ -342,3 +344,8 @@ Quick App is dual-licensed for everyone to choose:
 
 You may use, modify, and distribute this project under either license, at your
 choice. Pick the one that best fits your application.
+
+Bundled third-party assets and dependencies keep their own licenses: the
+DejaVu Sans Condensed font under the Bitstream Vera license
+(`assets/fonts/LICENSE-DejaVu.txt`), and the pure-Rust `ab_glyph` font
+rasterizer under its upstream license.

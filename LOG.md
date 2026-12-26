@@ -665,3 +665,17 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Updated README, PLAN, ARCHITECTURE and TODO to describe the SDL2-native
   framework; `./do check` passes across platform, compiler, bridge, renderer,
   web/tui/mesh and xtask suites.
+
+## 2026-12-26 — embedded antialiased TrueType font
+
+- Replaced the built-in 8x12 bitmap font with `assets/fonts/DejaVuSansCondensed.ttf`
+  (Bitstream Vera license, license file committed) rasterized at physical pixel
+  size with the pure-Rust `ab_glyph` crate. Glyphs are cached as alpha SDL
+  textures tinted per draw call, so no FreeType/fontconfig/SDL_ttf runtime
+  dependency is needed and PC/Sailfish output matches.
+- Reworked text layout for proportional metrics: measured widths/kerning,
+  ellipsis fitting, pixel-width word wrapping, and caret positions in single-
+  and multi-line inputs. Renderer now draws in physical pixels with manual
+  logical scaling (no SDL logical-size upscaling of text).
+- Added font metrics/antialias tests and verified a host preview render with
+  antialiased glyph coverage; removed the old `font_data.rs` bitmap table.
