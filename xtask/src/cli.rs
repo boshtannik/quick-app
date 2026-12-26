@@ -121,6 +121,15 @@ pub const LISTEN: OptionSpec = OptionSpec {
     help: "TCP address for the ANSI terminal bridge (default 127.0.0.1:7001)",
 };
 
+pub const MESH_LISTEN: OptionSpec = OptionSpec {
+    long: "--listen",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "ADDR",
+    help: "TCP address for the mesh node HTML bridge (default 127.0.0.1:8080)",
+};
+
 pub const RAW: OptionSpec = OptionSpec {
     long: "--raw",
     short: None,
@@ -137,6 +146,59 @@ pub const SIZE: OptionSpec = OptionSpec {
     value: Some(ValueSpec::Text),
     value_name: "COLSxROWS",
     help: "initial terminal size for the ANSI bridge (default 80x24)",
+};
+pub const ARCH: OptionSpec = OptionSpec {
+    long: "--arch",
+    short: None,
+    aliases: &["--architecture"],
+    value: Some(ValueSpec::Choices(&["monolith", "client-server", "mesh"])),
+    value_name: "NAME",
+    help: "template architecture: monolith, client-server, or mesh (default monolith)",
+};
+
+pub const ID: OptionSpec = OptionSpec {
+    long: "--id",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "ID",
+    help: "app id for `new` or node id for `mesh`",
+};
+
+pub const NAME: OptionSpec = OptionSpec {
+    long: "--name",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "TITLE",
+    help: "display name for the new project",
+};
+
+pub const SUMMARY: OptionSpec = OptionSpec {
+    long: "--summary",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "TEXT",
+    help: "summary for the new project",
+};
+
+pub const PEER: OptionSpec = OptionSpec {
+    long: "--peer",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "URL",
+    help: "mesh peer URL or HOST:PORT (repeatable)",
+};
+
+pub const SYNC_MS: OptionSpec = OptionSpec {
+    long: "--sync-ms",
+    short: None,
+    aliases: &[],
+    value: Some(ValueSpec::Text),
+    value_name: "MS",
+    help: "mesh peer pull interval in milliseconds (default 1000)",
 };
 
 pub const SSHLOGIN: OptionSpec = OptionSpec {
@@ -171,6 +233,14 @@ const ROOT_HELP_GROUPS: &[HelpOptionGroup] = &[
         options: &[LISTEN, RAW, SIZE],
     },
     HelpOptionGroup {
+        label: "mesh options",
+        options: &[ID, MESH_LISTEN, PEER, SYNC_MS],
+    },
+    HelpOptionGroup {
+        label: "new options",
+        options: &[ID, NAME, SUMMARY, ARCH],
+    },
+    HelpOptionGroup {
         label: "rpm deploy options",
         options: &[SSHLOGIN, SSHPASS, BIN],
     },
@@ -203,10 +273,38 @@ const FILE_ARGUMENT: ArgumentSpec = ArgumentSpec {
     help: "Markdown output path (default target/qui-documentation.md)",
 };
 
+const TARGET_ARGUMENT: ArgumentSpec = ArgumentSpec {
+    name: "dir",
+    value: ValueSpec::Text,
+    help: "directory for the new project",
+};
+
 const COMPLETION_ACTION_ARGUMENT: ArgumentSpec = ArgumentSpec {
     name: "action",
     value: ValueSpec::Choices(&["enable", "disable", "status"]),
     help: "enable/disable/status checks shell config; omit to print the script",
+};
+
+const MESH: CommandSpec = CommandSpec {
+    name: "mesh",
+    usage: " [--id ID] [--listen ADDR] [--peer URL] [--sync-ms MS]",
+    help: "run a mesh node with HTML frontend and peer state sync",
+    options: &[ID, MESH_LISTEN, PEER, SYNC_MS],
+    arguments: &[],
+    subcommands: &[],
+    notes: "",
+    help_hidden: false,
+};
+
+const NEW: CommandSpec = CommandSpec {
+    name: "new",
+    usage: " <dir>",
+    help: "create a new Quick App project from this template",
+    options: &[ID, NAME, SUMMARY, ARCH, DRY_RUN],
+    arguments: &[TARGET_ARGUMENT],
+    subcommands: &[],
+    notes: "Architecture profiles: monolith, client-server, mesh.",
+    help_hidden: false,
 };
 
 const CHECK: CommandSpec = CommandSpec {
@@ -373,8 +471,8 @@ pub const ROOT: CommandSpec = CommandSpec {
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, WEB, TUI, DOCUMENTATION, RPM, COMPLETION, HELP],
-    notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
+    subcommands: &[CHECK, DEV, WEB, TUI, MESH, NEW, DOCUMENTATION, RPM, COMPLETION, HELP],
+    notes: "Architecture profiles: monolith (native app), client-server (web/TUI server), mesh (peer-synced nodes).\nWithout --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
     help_hidden: false,
 };
 

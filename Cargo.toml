@@ -21,6 +21,7 @@ slint = { path = "../slint-sailfish/slint/api/rs/slint", default-features = fals
     "compat-1-2",
     "renderer-femtovg",
 ] }
+quick-app-core = { path = "crates/quick-app-core" }
 quick-ui-backend = { path = "crates/quick-ui-backend" }
 
 [build-dependencies]

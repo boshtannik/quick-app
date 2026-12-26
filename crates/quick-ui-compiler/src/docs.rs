@@ -191,6 +191,12 @@ pub fn render_markdown_documentation() -> String {
         if spec.accelerated_adjustment {
             out.push_str("Rapid repeated adjustments accelerate; pausing briefly returns to calm 1× precision.\n\n");
         }
+        if let Some(navigation) = spec.field_navigation {
+            out.push_str(&format!(
+                "Right/Good cycles through the {} fields (wrapping from the last field to the first); Left/Bad closes the picker from any field.\n\n",
+                navigation.field_count
+            ));
+        }
         out.push_str(&format!("**Syntax**\n\n```text\n{}\n```\n\n", component_syntax(spec)));
         out.push_str("**Mandatory parameters**\n\n");
         out.push_str("| Parameter | Type | Description |\n|---|---|---|\n");
@@ -345,6 +351,13 @@ pub fn render_terminal_documentation() -> String {
         write_wrapped(&mut out, &spec.summary, "  ", false);
         if spec.accelerated_adjustment {
             write_wrapped(&mut out, "Rapid repeated adjustments accelerate; pausing briefly returns to calm 1x precision.", "  ", false);
+        }
+        if let Some(navigation) = spec.field_navigation {
+            let line = format!(
+                "Right/Good cycles through the {} fields (wrapping from the last field to the first); Left/Bad closes the picker from any field.",
+                navigation.field_count
+            );
+            write_wrapped(&mut out, &line, "  ", false);
         }
         out.push('\n');
         out.push_str(&format!("{ANSI_BOLD}Syntax{ANSI_RESET}\n"));

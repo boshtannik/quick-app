@@ -151,7 +151,7 @@ pub struct Multi {
     pub value: Option<IndexList>,
 }
 
-/// 24-hour time picker row. Opens a focused picker: Up/Down or drag adjusts the active field, Right switches hour/minute, Left closes.
+/// 24-hour time picker row. Opens a focused picker: Up/Down or drag adjusts the active field, Right/Good moves to the next field, Left/Bad closes the picker from any field.
 pub struct Time {
     /// Unique component id.
     pub id: Identifier,
@@ -161,7 +161,7 @@ pub struct Time {
     pub value: Option<TimeOfDay>,
 }
 
-/// Date picker row. Opens a focused picker: Up/Down or drag adjusts year/month/day (clamped incl. leap years), Right switches field, Left closes.
+/// Date picker row. Opens a focused picker: Up/Down or drag adjusts year/month/day (clamped incl. leap years), Right/Good moves to the next field, Left/Bad closes the picker from any field.
 pub struct Date {
     /// Unique component id.
     pub id: Identifier,
@@ -171,7 +171,7 @@ pub struct Date {
     pub value: Option<DateIso>,
 }
 
-/// RGB color picker row. Opens a focused picker with swatch: Up/Down or drag adjusts R/G/B, Right switches channel, Left closes.
+/// RGB color picker row. Opens a focused picker with swatch: Up/Down or drag adjusts R/G/B, Right/Good moves to the next channel, Left/Bad closes the picker from any channel.
 pub struct Color {
     /// Unique component id.
     pub id: Identifier,
@@ -184,3 +184,15 @@ pub struct Color {
 impl AcceleratedAdjustment for Time {}
 impl AcceleratedAdjustment for Date {}
 impl AcceleratedAdjustment for Color {}
+
+impl FieldNavigation for Time {
+    const FIELD_COUNT: i32 = 2;
+}
+
+impl FieldNavigation for Date {
+    const FIELD_COUNT: i32 = 3;
+}
+
+impl FieldNavigation for Color {
+    const FIELD_COUNT: i32 = 3;
+}

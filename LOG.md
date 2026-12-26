@@ -570,3 +570,57 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Added the playful note that even FAX or regular postal mail could
   theoretically be a UI backend/bridge (README + ARCHITECTURE).
+
+## 2026-12-26 — shared picker field navigation and bad-gesture cancellation
+
+- Added the `FieldNavigation` trait with default right/good (next field,
+  wrapping) and left/bad (previous field; `None` on leftmost so the gesture
+  cancels) navigation in `component_types.rs`; implemented it for `Time`
+  (`FIELD_COUNT = 2`), `Date` (`3`) and `Color` (`3`) in `components.rs`.
+  Metadata extracts the trait/field count and generated docs describe the
+  shared navigation.
+- Refactored generated Slint menus to use shared `picker-next-field` and
+  `picker-previous-field` helpers plus field counts from component metadata
+  instead of per-component hardcoded modulo arithmetic. Left/bad now moves a
+  picker to its previous field whenever possible and only closes the picker
+  from the leftmost field. Added reusable `QuickUiPickerField` component and
+  used it for all time/date/color field boxes in `framework/quick_ui.slint`.
+- Refactored the bridge session to one shared `Picker` overlay state using the
+  same compiler trait helpers. Added `picker_field_navigation_and_bad_cancellation`
+  covering time, date and color field wrapping/back-step/cancel semantics and
+  updated the existing picker test for the new bad-gesture behavior.
+- `./do check` passes (13 backend, 12 compiler, 14 bridge, 1 tui and 1 web
+  tests plus workspace check).
+
+## 2026-12-26 — quick picker escape and right-only field cycling
+
+- Kept the shared `FieldNavigation` trait and one shared picker overlay state,
+  but removed backward field stepping on left/bad: from any field left/bad now
+  closes the time/date/color picker immediately, and right/good cycles the
+  active field with wraparound. No need to walk back to the first field to
+  escape the picker.
+- Updated generated Slint, bridge session, docs/README and tests accordingly;
+  `./do check` and RPM deployment follow.
+
+## 2026-12-26 — template architecture profiles (monolith, client-server, mesh)
+
+- Added `crates/quick-app-core`: `Architecture` profiles plus replicated
+  `AppCore` settings with deterministic last-writer-wins merge stamps
+  `(Lamport counter, node id)` and peer convergence tests.
+- Refactored the bridge `Session` to use `AppCore` for theme, sound/vibration,
+  volume, FPS and vibration settings. Added `Session::with_core`,
+  `Session::new_for_node`, `core_snapshot()` and `merge_core()` with UI
+  round-trip synchronization; native `src/main.rs` now also drives `AppCore`.
+- Extended the HTTP bridge with `/api/mesh/state` and `/api/mesh/merge`;
+  added `serve_mesh` / `serve_mesh_on` with a background peer pull/merge loop
+  and a new `crates/quick-ui-mesh` node launcher (`./do mesh --id node-a
+  --listen 127.0.0.1:8080 --peer http://127.0.0.1:8081`).
+- Added `./do new <dir> [--arch monolith|client-server|mesh] [--id ID]
+  [--name TITLE] [--summary TEXT]`: copies the template (excluding build
+  caches/VCS), rewrites `template.toml` with the architecture, Cargo
+  package/bin names, desktop file and icon names, and prints profile-specific
+  next commands. Added `architecture` to `template.toml`.
+- Extended `./do check` to run `quick-app-core`, `quick-ui-mesh` and `xtask`
+  tests; documented the three profiles in README/ARCHITECTURE/TODO.
+- Verified a two-node local mesh `node-a <-> node-b` syncs a toggled invert
+  state through the HTML API.

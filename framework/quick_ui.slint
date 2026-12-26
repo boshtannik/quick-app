@@ -460,6 +460,32 @@ export component QuickUiProgress inherits Rectangle {
     }
 }
 
+export component QuickUiPickerField inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <length> box-width: QuickUiMetrics.picker-box-width;
+    in property <color> ink;
+    in property <color> active-ink;
+    in property <length> font-size: QuickUiMetrics.body-font-size;
+    in property <int> font-weight: QuickUiMetrics.bold-font-weight;
+
+    width: root.box-width;
+    height: QuickUiMetrics.picker-box-height;
+    border-radius: QuickUiMetrics.radius-small;
+    background: root.active ? root.ink : transparent;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        color: root.active ? root.active-ink : root.ink;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component QuickUiTimePicker inherits Rectangle {
     in property <string> label;
     in property <int> hour;
@@ -496,21 +522,11 @@ export component QuickUiTimePicker inherits Rectangle {
             overflow: elide;
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 0 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: pad2(root.hour);
-                color: root.active-field == 0 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.body-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: pad2(root.hour);
+            active: root.active-field == 0;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
         }
 
         Text {
@@ -521,21 +537,11 @@ export component QuickUiTimePicker inherits Rectangle {
             vertical-alignment: center;
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 1 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: pad2(root.minute);
-                color: root.active-field == 1 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.body-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: pad2(root.minute);
+            active: root.active-field == 1;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
         }
     }
 }
@@ -577,59 +583,30 @@ export component QuickUiDatePicker inherits Rectangle {
             overflow: elide;
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-year-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 0 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: "" + root.year;
-                color: root.active-field == 0 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.body-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: "" + root.year;
+            active: root.active-field == 0;
+            box-width: QuickUiMetrics.picker-year-width;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
         }
 
         Text { text: "-"; color: root.ink; vertical-alignment: center; }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 1 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: pad2(root.month);
-                color: root.active-field == 1 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.body-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: pad2(root.month);
+            active: root.active-field == 1;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
         }
 
         Text { text: "-"; color: root.ink; vertical-alignment: center; }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 2 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: pad2(root.day);
-                color: root.active-field == 2 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.body-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: pad2(root.day);
+            active: root.active-field == 2;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
         }
     }
 }
@@ -676,55 +653,28 @@ export component QuickUiColorPicker inherits Rectangle {
             background: rgb(root.red, root.green, root.blue);
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 0 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: "" + root.red;
-                color: root.active-field == 0 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.label-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: "" + root.red;
+            active: root.active-field == 0;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
+            font-size: QuickUiMetrics.label-font-size;
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 1 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: "" + root.green;
-                color: root.active-field == 1 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.label-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: "" + root.green;
+            active: root.active-field == 1;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
+            font-size: QuickUiMetrics.label-font-size;
         }
 
-        Rectangle {
-            width: QuickUiMetrics.picker-box-width;
-            height: QuickUiMetrics.picker-box-height;
-            border-radius: QuickUiMetrics.radius-small;
-            background: root.active-field == 2 ? root.ink : transparent;
-            Text {
-                width: 100%;
-                height: 100%;
-                text: "" + root.blue;
-                color: root.active-field == 2 ? root.selected-background-color : root.ink;
-                font-size: QuickUiMetrics.label-font-size;
-                font-weight: QuickUiMetrics.bold-font-weight;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        QuickUiPickerField {
+            text: "" + root.blue;
+            active: root.active-field == 2;
+            ink: root.ink;
+            active-ink: root.selected-background-color;
+            font-size: QuickUiMetrics.label-font-size;
         }
     }
 }

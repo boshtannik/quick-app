@@ -4,6 +4,8 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use quick_app_core::Architecture;
+
 mod cli;
 mod completion;
 mod completion_install;
@@ -17,12 +19,14 @@ struct Manifest {
     summary: String,
     version: String,
     license: String,
+    architecture: Architecture,
     target: String,
     linker: String,
     sysroot: String,
     bin: String,
     desktop_backend: String,
     login: String,
+    install_dir: String,
 }
 
 impl Manifest {
@@ -43,12 +47,15 @@ impl Manifest {
             ),
             version: get("app", "version", "0.1.0"),
             license: get("app", "license", "MIT"),
+            architecture: Architecture::parse(&get("app", "architecture", "monolith"))
+                .ok_or_else(|| "invalid app.architecture; use monolith, client-server, or mesh".to_string())?,
             target: get("build", "target", "aarch64-unknown-linux-gnu"),
             linker: get("build", "linker", "aarch64-linux-gnu-gcc"),
             sysroot: get("build", "sysroot", "sysroot"),
             bin: get("build", "bin", "quick-ui"),
             desktop_backend: get("desktop", "backend", "sdl2"),
             login: get("device", "login", DEFAULT_LOGIN),
+            install_dir: get("device", "install_dir", "/home/defaultuser/w/{{app.id}}"),
         })
     }
 }
@@ -531,6 +538,286 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
     Ok(out)
 }
 
+
+fn toml_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
+fn render_manifest(
+    m: &Manifest,
+    id: &str,
+    name: &str,
+    summary: &str,
+    architecture: Architecture,
+    bin: &str,
+) -> String {
+    format!(
+        "# Single source of truth for `do` commands.\n\n\
+[app]\n\
+id = \"{id}\"\n\
+name = \"{name}\"\n\
+summary = \"{summary}\"\n\
+version = \"{version}\"\n\
+license = \"{license}\"\n\
+architecture = \"{architecture}\"\n\n\
+[build]\n\
+target = \"{target}\"\n\
+linker = \"{linker}\"\n\
+sysroot = \"{sysroot}\"\n\
+bin = \"{bin}\"\n\
+desktop_backend = \"{desktop_backend}\"\n\n\
+[device]\n\
+login = \"{login}\"\n\
+install_dir = \"{install_dir}\"\n\n\
+[desktop]\n\
+backend = \"{desktop_backend}\"\n",
+        id = toml_escape(id),
+        name = toml_escape(name),
+        summary = toml_escape(summary),
+        version = toml_escape(&m.version),
+        license = toml_escape(&m.license),
+        architecture = architecture,
+        target = toml_escape(&m.target),
+        linker = toml_escape(&m.linker),
+        sysroot = toml_escape(&m.sysroot),
+        bin = toml_escape(bin),
+        desktop_backend = toml_escape(&m.desktop_backend),
+        login = toml_escape(&m.login),
+        install_dir = toml_escape(&m.install_dir),
+    )
+}
+
+fn update_cargo_manifest(text: &str, package_name: &str, bin_name: &str) -> String {
+    let mut section = String::new();
+    let mut out = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            section = trimmed.to_string();
+            out.push_str(line);
+        } else if section == "[package]" && trimmed.starts_with("name =") {
+            out.push_str(&format!("name = \"{package_name}\""));
+        } else if section == "[[bin]]" && trimmed.starts_with("name =") {
+            out.push_str(&format!("name = \"{bin_name}\""));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn validate_app_id(id: &str) -> Result<(), String> {
+    let mut chars = id.chars();
+    let Some(first) = chars.next() else {
+        return Err("app id must not be empty".to_string());
+    };
+    if !first.is_ascii_alphabetic()
+        || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err(format!(
+            "invalid app id {id:?}; use ASCII letters, digits, '-' or '_' and start with a letter"
+        ));
+    }
+    Ok(())
+}
+
+fn copy_template_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    const SKIP: &[&str] = &[".git", "target", ".target-xtask", "Cargo.lock"];
+    fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read {}: {e}", src.display()))?;
+        let name = entry.file_name();
+        if SKIP.iter().any(|skip| *skip == name.to_string_lossy()) {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(&name);
+        let file_type = entry
+            .file_type()
+            .map_err(|e| format!("stat {}: {e}", from.display()))?;
+        if file_type.is_dir() {
+            copy_template_tree(&from, &to)?;
+        } else if file_type.is_symlink() {
+            let target = fs::read_link(&from).map_err(|e| format!("read link {}: {e}", from.display()))?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &to)
+                .map_err(|e| format!("link {}: {e}", to.display()))?;
+            #[cfg(not(unix))]
+            return Err(format!("cannot copy symlink {} on this platform", from.display()));
+        } else if file_type.is_file() {
+            fs::copy(&from, &to)
+                .map_err(|e| format!("copy {} to {}: {e}", from.display(), to.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn rename_template_icons(root: &Path, old_id: &str, new_id: &str) -> Result<(), String> {
+    if old_id == new_id {
+        return Ok(());
+    }
+    let icon_root = root.join("assets/icons");
+    for name in [
+        format!("{old_id}.svg"),
+        format!("{old_id}.bmp"),
+    ] {
+        let from = icon_root.join(&name);
+        if from.exists() {
+            let to = icon_root.join(name.replacen(old_id, new_id, 1));
+            fs::rename(&from, &to)
+                .map_err(|e| format!("rename {}: {e}", from.display()))?;
+        }
+    }
+    for size in ICON_SIZES {
+        let dir = icon_root.join("hicolor").join(size).join("apps");
+        let from = dir.join(format!("{old_id}.png"));
+        if from.exists() {
+            let to = dir.join(format!("{new_id}.png"));
+            fs::rename(&from, &to)
+                .map_err(|e| format!("rename {}: {e}", from.display()))?;
+        }
+    }
+    let sdl = root.join("crates/quick-ui-backend/src/sdl.rs");
+    if let Ok(text) = fs::read_to_string(&sdl) {
+        let old_marker = format!("assets/icons/{old_id}.bmp");
+        if text.contains(&old_marker) {
+            fs::write(&sdl, text.replace(&old_marker, &format!("assets/icons/{new_id}.bmp")))
+                .map_err(|e| format!("update {}: {e}", sdl.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn new_positional(args: &[String]) -> Result<String, String> {
+    let value_options = [&cli::ID, &cli::NAME, &cli::SUMMARY, &cli::ARCH];
+    let mut positionals = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if arg == "--" {
+            positionals.extend(args[index + 1..].iter().cloned());
+            break;
+        }
+        if arg.starts_with('-') {
+            let name = arg.split('=').next().unwrap_or(arg);
+            if name == cli::DRY_RUN.long {
+                index += 1;
+                continue;
+            }
+            let known = value_options
+                .iter()
+                .any(|spec| spec.names().iter().any(|candidate| *candidate == name));
+            if !known {
+                return Err(format!("unknown option {name:?} for 'do new'"));
+            }
+            if !arg.contains('=') {
+                if index + 1 >= args.len() {
+                    return Err(format!("option {name:?} expects a value"));
+                }
+                index += 2;
+            } else {
+                index += 1;
+            }
+        } else {
+            positionals.push(arg.to_string());
+            index += 1;
+        }
+    }
+    match positionals.len() {
+        0 => Err("usage: do new <dir> [--arch monolith|client-server|mesh] [--id ID] [--name TITLE]".to_string()),
+        1 => Ok(positionals.remove(0)),
+        _ => Err(format!("unexpected extra argument {:?}", positionals[1])),
+    }
+}
+
+fn new_project(args: &[String], m: &Manifest, dry: bool) -> Result<(), String> {
+    let target_arg = new_positional(args)?;
+    let target_path = PathBuf::from(&target_arg);
+    let target = if target_path.is_absolute() {
+        target_path
+    } else {
+        env::current_dir()
+            .map_err(|e| format!("current directory: {e}"))?
+            .join(target_path)
+    };
+    if target.exists() {
+        return Err(format!("target already exists: {}", target.display()));
+    }
+    let id = match option_spec(args, &cli::ID) {
+        Some(id) => id,
+        None => target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "cannot derive app id from target path; pass --id ID".to_string())?
+            .to_ascii_lowercase(),
+    };
+    validate_app_id(&id)?;
+    let name = option_spec(args, &cli::NAME).unwrap_or_else(|| id.clone());
+    let summary = option_spec(args, &cli::SUMMARY)
+        .unwrap_or_else(|| format!("{name} — built with Quick App"));
+    let architecture_name = option_spec(args, &cli::ARCH)
+        .unwrap_or_else(|| m.architecture.to_string());
+    let architecture = Architecture::parse(&architecture_name).ok_or_else(|| {
+        format!("unknown architecture {architecture_name:?}; use monolith, client-server, or mesh")
+    })?;
+    let bin = id.clone();
+    if dry {
+        println!(
+            "would create {} at {} (architecture: {}, bin: {})",
+            id,
+            target.display(),
+            architecture,
+            bin
+        );
+        return Ok(());
+    }
+
+    let source = project_root();
+    copy_template_tree(&source, &target)?;
+    let manifest = render_manifest(m, &id, &name, &summary, architecture, &bin);
+    fs::write(target.join("template.toml"), manifest)
+        .map_err(|e| format!("write template.toml: {e}"))?;
+    let cargo_path = target.join("Cargo.toml");
+    let cargo = fs::read_to_string(&cargo_path)
+        .map_err(|e| format!("read {}: {e}", cargo_path.display()))?;
+    fs::write(&cargo_path, update_cargo_manifest(&cargo, &id, &bin))
+        .map_err(|e| format!("write {}: {e}", cargo_path.display()))?;
+    rename_template_icons(&target, &m.id, &id)?;
+
+    let old_desktop = target.join(format!("{}.desktop", m.id));
+    let desktop = target.join(format!("{id}.desktop"));
+    fs::write(
+        &desktop,
+        format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nComment={summary}\nExec=/usr/bin/{bin}\nIcon={id}\nX-Nemo-Single-Instance=no\n"
+        ),
+    )
+    .map_err(|e| format!("write {}: {e}", desktop.display()))?;
+    if old_desktop != desktop && old_desktop.exists() {
+        let _ = fs::remove_file(old_desktop);
+    }
+
+    println!("Created Quick App project `{id}` at {}", target.display());
+    println!("Architecture: {architecture} — {}", architecture.summary());
+    println!("Next:");
+    println!("  cd {}", target.display());
+    println!("  ./do check");
+    match architecture {
+        Architecture::Monolith => println!("  ./do dev"),
+        Architecture::ClientServer => println!("  ./do web      # or ./do tui"),
+        Architecture::Mesh => {
+            println!("  ./do mesh --id node-a --listen 127.0.0.1:8080 --peer http://127.0.0.1:8081")
+        }
+    }
+    Ok(())
+}
+
 fn help() -> Result<(), String> {
     print_stdout(&cli::render_help())
 }
@@ -552,6 +839,20 @@ fn main_run() -> Result<(), String> {
     let m = Manifest::load()?;
     let dry = has(rest, cli::DRY_RUN.long);
     match cmd {
+        "mesh" => {
+            let mut run_args = vec![
+                "run".to_string(),
+                "--package".to_string(),
+                "quick-ui-mesh".to_string(),
+                "--bin".to_string(),
+                "quick-ui-mesh".to_string(),
+                "--".to_string(),
+            ];
+            run_args.extend(rest.iter().cloned());
+            let refs: Vec<&str> = run_args.iter().map(String::as_str).collect();
+            cargo(&project_root(), &refs, None, dry)
+        }
+        "new" => new_project(rest, &m, dry),
         "check" => {
             cargo(
                 &project_root(),
@@ -561,7 +862,13 @@ fn main_run() -> Result<(), String> {
             )?;
             cargo(
                 &project_root(),
-                &["test", "-p", "quick-ui-compiler"],
+                &[
+                    "test",
+                    "-p",
+                    "quick-app-core",
+                    "-p",
+                    "quick-ui-compiler",
+                ],
                 None,
                 dry,
             )?;
@@ -575,6 +882,10 @@ fn main_run() -> Result<(), String> {
                     "quick-ui-web",
                     "-p",
                     "quick-ui-tui",
+                    "-p",
+                    "quick-ui-mesh",
+                    "-p",
+                    "xtask",
                 ],
                 None,
                 dry,
@@ -665,5 +976,73 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn updates_root_cargo_manifest_package_and_bin_names() {
+        let text = "[package]\nname = \"quick-ui\"\nversion = \"0.5.0\"\n\n[[bin]]\nname = \"quick-ui\"\npath = \"src/main.rs\"\n";
+        let updated = update_cargo_manifest(text, "harbour-demo", "harbour-demo");
+        assert!(updated.contains("[package]\nname = \"harbour-demo\"\n"));
+        assert!(updated.contains("[[bin]]\nname = \"harbour-demo\"\n"));
+    }
+
+    #[test]
+    fn validates_app_ids_and_positional_target() {
+        assert!(validate_app_id("harbour-demo").is_ok());
+        assert!(validate_app_id("my_app2").is_ok());
+        assert!(validate_app_id("").is_err());
+        assert!(validate_app_id("-bad").is_err());
+        assert!(validate_app_id("bad name").is_err());
+
+        let args = vec![
+            "out-dir".to_string(),
+            "--arch".to_string(),
+            "mesh".to_string(),
+            "--name=My App".to_string(),
+        ];
+        assert_eq!(new_positional(&args).unwrap(), "out-dir");
+        assert!(new_positional(&["--id".into(), "x".into()]).is_err());
+    }
+
+    #[test]
+    fn scaffolds_selected_architecture_project() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "quick-app-new-test-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let m = Manifest::load().unwrap();
+        let args = vec![
+            base.to_string_lossy().to_string(),
+            "--id".to_string(),
+            "harbour-coretest".to_string(),
+            "--name".to_string(),
+            "Core Test".to_string(),
+            "--arch".to_string(),
+            "mesh".to_string(),
+        ];
+        new_project(&args, &m, false).unwrap();
+
+        let manifest = fs::read_to_string(base.join("template.toml")).unwrap();
+        assert!(manifest.contains("id = \"harbour-coretest\""));
+        assert!(manifest.contains("architecture = \"mesh\""));
+        let cargo = fs::read_to_string(base.join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("[package]\nname = \"harbour-coretest\""));
+        assert!(cargo.contains("[[bin]]\nname = \"harbour-coretest\""));
+        assert!(base.join("harbour-coretest.desktop").exists());
+        assert!(base.join("assets/icons/harbour-coretest.svg").exists());
+        assert!(base
+            .join("assets/icons/hicolor/172x172/apps/harbour-coretest.png")
+            .exists());
+        assert!(!base.join("quick-ui.desktop").exists());
+        let _ = fs::remove_dir_all(&base);
     }
 }

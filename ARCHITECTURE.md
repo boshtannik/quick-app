@@ -1,15 +1,15 @@
 # Quick App Architecture
 
-**Status:** first bridge prototype implemented. This document records how the
-`quick-app` fork of the Quick UI template is evolving. The forked application,
-`.qui` compiler, components, test suite, and `./do` tooling remain the Quick UI
-baseline, and the first **semantic bridge + HTML client** is now implemented:
-`crates/quick-ui-bridge` (JSON protocol, session state machine, HTTP server,
-ANSI renderer and terminal server), `crates/quick-ui-web` (`./do web`),
-`crates/quick-ui-tui` (`./do tui`), `web/` (framework-free HTML/CSS/JS
-frontend), and server-rendered ANSI output over telnet/raw TCP. General
-pre-rendered display-list mode, MQTT/MODBUS/UART transports, and the other
-client adapters remain planned.
+**Status:** semantic bridge, web/TUI frontends, and three template architecture
+profiles are implemented. `crates/quick-app-core` owns the shared replicated
+`AppCore` state and profile enum; `crates/quick-ui-bridge` owns the JSON
+protocol, session state machine, HTTP server, ANSI renderer and terminal
+server; `crates/quick-ui-web` (`./do web`) and `crates/quick-ui-tui` (`./do
+tui`) are the client-server launchers; `crates/quick-ui-mesh` (`./do mesh`)
+runs a peer-synchronized node; and `./do new --arch
+monolith|client-server|mesh` scaffolds a project from the selected template
+profile. General pre-rendered display-list mode, MQTT/MODBUS/UART transports,
+and the other client adapters remain planned.
 
 ## 1. Vision
 
@@ -292,15 +292,18 @@ This is the target direction, not a requirement for the first commit:
 ```text
 quick-app/
   crates/
-    quick-app-core/        # app state, callbacks, UI model orchestration
-    quick-app-protocol/    # shared typed messages, codecs, capabilities
-    quick-app-bridge/      # transport/session adapters (tcp, http, uart, loopback)
-    quick-app-ui/          # .qui compiler/model (evolved from quick-ui-compiler)
-    quick-app-renderer/    # own scene/display-list renderer (later)
-    quick-app-client/      # reusable frontend adapters
+    quick-app-core/        # implemented: AppCore replicated state + architecture profiles
+    quick-ui-bridge/       # implemented: protocol, session, HTTP/ANSI, mesh sync endpoints
+    quick-ui-web/          # implemented: client-server HTML launcher (./do web)
+    quick-ui-tui/          # implemented: client-server ANSI launcher (./do tui)
+    quick-ui-mesh/         # implemented: node-node mesh HTML launcher (./do mesh)
+    quick-ui-compiler/     # implemented: .qui compiler/docs (future quick-app-ui)
+    quick-ui-backend/      # implemented: native Sailfish/PC renderer and platform glue
+    quick-app-protocol/    # planned: extracted shared typed protocol crate
+    quick-app-renderer/    # planned: own scene/display-list renderer
   framework/               # current component library during transition
   ui/                      # .qui screens for the sample app
-  xtask/                   # ./do commands and tooling
+  xtask/                   # ./do commands, including ./do new --arch
   ARCHITECTURE.md          # this document
 ```
 
@@ -359,6 +362,22 @@ The client never needs to know `.qui` or the GUI library.
 2. Same messages/traits are used, but no serialization or network is required.
 3. This keeps local behavior simple while sharing the architecture with remote
    clients.
+
+### 9.4 Architecture profiles and mesh replication
+
+A project created with `./do new <dir> --arch <profile>` records one of three
+profiles in `template.toml`, while sharing the same `.qui` UI, compiler and
+`quick-app-core` app state:
+
+- **monolith** — `src/main.rs` owns `AppCore` and renders natively in-process.
+- **client-server** — `quick-ui-web` / `quick-ui-tui` host a `Session` and
+  serve state/action semantics to remote frontends (`./do web`, `./do tui`).
+- **mesh (node-to-node)** — `quick-ui-mesh` runs the HTML bridge plus a peer
+  sync loop. Each node exchanges `AppCore` snapshots over
+  `GET /api/mesh/state` (and accepts `POST /api/mesh/merge`) and merges them
+  with deterministic last-writer-wins stamps `(Lamport counter, node id)`.
+  Concurrent writes converge without a central coordinator; UI settings changed
+  on one node are reflected on the others.
 
 ## 10. Migration plan
 

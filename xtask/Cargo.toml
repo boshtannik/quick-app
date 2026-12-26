@@ -6,4 +6,5 @@ license = "MIT OR GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+quick-app-core = { path = "../crates/quick-app-core" }
 quick-ui-compiler = { path = "../crates/quick-ui-compiler" }

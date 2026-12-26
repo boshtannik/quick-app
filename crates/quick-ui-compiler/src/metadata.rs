@@ -73,12 +73,18 @@ pub(crate) struct FieldSpec {
     pub description: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FieldNavigationSpec {
+    pub field_count: i32,
+}
+
 #[derive(Debug)]
 pub(crate) struct ComponentSpec {
     pub keyword: String,
     pub summary: String,
     pub fields: Vec<FieldSpec>,
     pub accelerated_adjustment: bool,
+    pub field_navigation: Option<FieldNavigationSpec>,
 }
 
 impl ComponentSpec {
@@ -134,6 +140,7 @@ fn parse_components_source(source: &str) -> Vec<ComponentSpec> {
                     summary,
                     fields,
                     accelerated_adjustment: false,
+                    field_navigation: None,
                 });
             }
             pending_doc.clear();
@@ -173,7 +180,8 @@ fn parse_components_source(source: &str) -> Vec<ComponentSpec> {
             });
         }
     }
-    for raw_line in source.lines() {
+    let lines: Vec<&str> = source.lines().collect();
+    for (index, raw_line) in lines.iter().enumerate() {
         let line = raw_line.trim();
         if let Some(rest) = line.strip_prefix("impl AcceleratedAdjustment for ") {
             let name = rest.split_whitespace().next().unwrap_or("");
@@ -181,6 +189,35 @@ fn parse_components_source(source: &str) -> Vec<ComponentSpec> {
             if let Some(component) = components.iter_mut().find(|component| component.keyword == keyword) {
                 component.accelerated_adjustment = true;
             }
+        }
+        if let Some(rest) = line.strip_prefix("impl FieldNavigation for ") {
+            let name = rest.split_whitespace().next().unwrap_or("");
+            let keyword = name.to_ascii_lowercase();
+            let mut field_count = None;
+            for body_line in lines.iter().skip(index + 1) {
+                let body_line = body_line.trim();
+                if body_line.starts_with('}') {
+                    break;
+                }
+                if let Some(value) = body_line
+                    .strip_prefix("const FIELD_COUNT: i32 =")
+                    .and_then(|value| value.trim().strip_suffix(';'))
+                {
+                    field_count = Some(
+                        value
+                            .parse::<i32>()
+                            .unwrap_or_else(|_| panic!("invalid FIELD_COUNT for `{name}`: `{value}`")),
+                    );
+                }
+            }
+            let field_count = field_count
+                .unwrap_or_else(|| panic!("`impl FieldNavigation for {name}` has no FIELD_COUNT"));
+            assert!(field_count > 0, "FIELD_COUNT for `{name}` must be positive");
+            let component = components
+                .iter_mut()
+                .find(|component| component.keyword == keyword)
+                .unwrap_or_else(|| panic!("`impl FieldNavigation for {name}` has no component struct"));
+            component.field_navigation = Some(FieldNavigationSpec { field_count });
         }
     }
     components
@@ -227,6 +264,12 @@ mod tests {
         }
         for keyword in ["slider", "choice", "multi", "input"] {
             assert!(!component(keyword).unwrap().accelerated_adjustment, "{keyword}");
+        }
+        assert_eq!(component("time").unwrap().field_navigation.unwrap().field_count, 2);
+        assert_eq!(component("date").unwrap().field_navigation.unwrap().field_count, 3);
+        assert_eq!(component("color").unwrap().field_navigation.unwrap().field_count, 3);
+        for keyword in ["slider", "choice", "multi", "input"] {
+            assert!(component(keyword).unwrap().field_navigation.is_none(), "{keyword}");
         }
     }
 }

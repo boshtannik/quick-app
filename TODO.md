@@ -160,6 +160,11 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 
 ## Quick App bridge architecture (planning)
 
+- [x] Provide three application architecture profiles from one template:
+  **monolith** (native in-process), **client-server** (`./do web` / `./do tui`),
+  and **node-to-node mesh** (`./do mesh` with replicated `AppCore` LWW sync);
+  `./do new <dir> --arch monolith|client-server|mesh` scaffolds a project.
+
 - [x] Fork Quick UI template into `/home/jack/w/quick-app`.
 - [x] Document the transport-agnostic / frontend-agnostic architecture in
   `ARCHITECTURE.md` (shared Rust protocol types, bridge traits, semantic and

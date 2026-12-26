@@ -117,6 +117,20 @@ impl ItemKind {
     pub fn is_selectable(&self) -> bool {
         !matches!(self, ItemKind::Header { .. } | ItemKind::Label { .. } | ItemKind::Progress { .. })
     }
+
+    /// Number of navigable fields for picker components that implement
+    /// [`component_types::FieldNavigation`].
+    pub fn picker_field_count(&self) -> Option<i32> {
+        let keyword = match self {
+            ItemKind::Time { .. } => "time",
+            ItemKind::Date { .. } => "date",
+            ItemKind::Color { .. } => "color",
+            _ => return None,
+        };
+        metadata::component(keyword)
+            .and_then(|spec| spec.field_navigation)
+            .map(|navigation| navigation.field_count)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1096,6 +1110,11 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("        if (count >= QuickUiMetrics.picker-accel-4-at) { return delta * 4; }\n");
     out.push_str("        if (count >= QuickUiMetrics.picker-accel-2-at) { return delta * 2; }\n");
     out.push_str("        return delta;\n    }\n\n");
+    out.push_str("    function picker-next-field(field: int, field-count: int) -> int {\n");
+    out.push_str("        let count = max(1, field-count);\n");
+    out.push_str("        let active = clamp(field, 0, count - 1);\n");
+    out.push_str("        return active + 1 >= count ? 0 : active + 1;\n");
+    out.push_str("    }\n\n");
 
     // Current selected value text for choice/multi/time/date/color rows.
     for item in &menu.items {
@@ -1272,20 +1291,11 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
         }
     }
     for item in &menu.items {
-        match &item.kind {
-            ItemKind::Time { .. } => {
-                out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 2);\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
-                    id = item.id
-                ));
-            }
-            ItemKind::Date { .. } | ItemKind::Color { .. } => {
-                out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 3);\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
-                    id = item.id
-                ));
-            }
-            _ => {}
+        if let Some(field_count) = item.kind.picker_field_count() {
+            out.push_str(&format!(
+                "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = root.picker-next-field(root.chooser-field-{id}, {field_count});\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                id = item.id
+            ));
         }
     }
     out.push_str("        if (root.slider-editing) {\n");
@@ -2111,6 +2121,24 @@ mod tests {
         let slint = generate_slint(&program);
         assert!(slint.contains("function value-text-m() -> string"));
         assert!(slint.contains("+ \"/3\""));
+
+        fs::write(
+            dir.join("picker.qui"),
+            "menu main\n  time alarm \"Alarm\" value=\"07:30\"\n  date birthday \"Birthday\" value=\"1990-06-15\"\n  color accent \"Accent\" value=\"#3a7bd5\"\n",
+        )
+        .unwrap();
+        let picker_program = compile_file(dir.join("picker.qui")).unwrap();
+        assert_eq!(picker_program.menus[0].items[0].kind.picker_field_count(), Some(2));
+        assert_eq!(picker_program.menus[0].items[1].kind.picker_field_count(), Some(3));
+        assert_eq!(picker_program.menus[0].items[2].kind.picker_field_count(), Some(3));
+        let picker_slint = generate_slint(&picker_program);
+        assert!(picker_slint.contains("function picker-next-field(field: int, field-count: int) -> int"));
+        assert!(!picker_slint.contains("picker-previous-field"));
+        assert!(picker_slint.contains("root.picker-next-field(root.chooser-field-alarm, 2)"));
+        assert!(picker_slint.contains("root.picker-next-field(root.chooser-field-birthday, 3)"));
+        assert!(picker_slint.contains("root.picker-next-field(root.chooser-field-accent, 3)"));
+        assert!(picker_slint.contains("root.chooser-open-alarm"));
+        assert!(picker_slint.contains("root.close-choosers();"));
 
         fs::write(dir.join("bad.qui"), "menu main\n  input a \"A\" style=round\n  choice c \"C\" options=\"One,Two\" value=5\n  multi m \"M\" options=\"X,Y\" value=\"2\"\n").unwrap();
         let errors = compile_file(dir.join("bad.qui")).unwrap_err();

@@ -11,6 +11,6 @@ pub use protocol::{
     ActionResult, ChoiceOptionState, ClientAction, ItemState, MultiOptionState, OverlayState,
     SoundCue, SoundName, UiState,
 };
-pub use server::serve;
+pub use server::{serve, serve_mesh, serve_mesh_on};
 pub use session::Session;
 pub use tui::{parse_size, serve_tui, TuiOptions};

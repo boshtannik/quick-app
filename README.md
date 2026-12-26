@@ -99,6 +99,8 @@ cd sailfish-quick-ui-template
 ./do dev        # run on PC
 ./do web        # serve the same example through the HTML client bridge
 ./do tui        # serve server-rendered ANSI terminal UI over telnet/raw TCP
+./do mesh --id node-a --peer http://127.0.0.1:8081  # run a mesh node
+./do new ../my-app --arch client-server  # scaffold another architecture
 ./do check      # backend + compiler + bridge tests and workspace checks
 ./do rpm build  # build the aarch64 RPM
 ./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
@@ -116,6 +118,35 @@ for searching/navigation; when piped/non-terminal it prints Markdown instead.
 No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when
 `--sshlogin` and `--sshpass` are given.
+
+### Architecture profiles
+
+The same template provides three application architectures. Create a fresh
+project with the profile you want:
+
+```sh
+./do new ../harbour-mygame --arch monolith --name "My Game"
+./do new ../harbour-myclient --arch client-server --name "My Client"
+./do new ../harbour-mymesh --arch mesh --name "My Mesh"
+```
+
+- **monolith** — app core and native frontend in one process. Run with
+  `./do dev` / `./do rpm deploy`.
+- **client-server** — app core hosted by the bridge server with HTML and ANSI
+  terminal clients. Run with `./do web` or `./do tui`.
+- **mesh** — every peer runs a node with the HTML frontend and periodically
+  exchanges replicated app-core snapshots with other peers. Run / test locally:
+
+  ```sh
+  ./do mesh --id node-a --listen 127.0.0.1:8080 --peer http://127.0.0.1:8081
+  ./do mesh --id node-b --listen 127.0.0.1:8081 --peer http://127.0.0.1:8080
+  ```
+
+All profiles share `crates/quick-app-core` (`AppCore` settings plus deterministic
+last-writer-wins merge stamps), the `.qui` UI, compiler, frontends, and `./do`
+tooling. `template.toml` records the selected `architecture = "..."`; the
+`./do new` command rewrites the app id, binary name, desktop file and icon
+names for the new project.
 
 ### HTML client bridge
 
@@ -257,7 +288,9 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
   and `max-length` limits, plus progress, time, date and color pickers. Rapid
   repeated time/date/color adjustments accelerate for long ranges, and pausing
-  briefly returns to calm 1× precision.
+  briefly returns to calm 1× precision. In time/date/color pickers, right/good
+  cycles to the next field (wrapping after the last); left/bad closes the
+  picker from any field.
 - **Built-in feedback** — generated WAV sounds (select / good action / bad action
   / error) and configurable Sailfish vibration with weak/normal/strong strength.
 - **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the
@@ -282,6 +315,8 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   for normal `.qui` apps; open it when you want to customize component
   rendering or extend the framework.
 - `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
+- `crates/quick-app-core` — architecture profiles and the replicated `AppCore`
+  application state shared by native, client-server and mesh modes.
 - `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator;
   component structs + doc comments in `src/components.rs` are the single source
   for validation metadata and `./do documentation show`.
@@ -293,6 +328,8 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   for the HTML client.
 - `crates/quick-ui-tui` — `./do tui` launcher; the ANSI renderer, input/editor
   decoding and telnet/raw TCP server live in `crates/quick-ui-bridge`.
+- `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
+  `/api/mesh/state` snapshot synchronization.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.

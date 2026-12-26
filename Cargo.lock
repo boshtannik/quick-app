@@ -2833,6 +2833,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "quick-app-core"
+version = "0.5.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2842,6 +2849,7 @@ checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 name = "quick-ui"
 version = "0.5.0"
 dependencies = [
+ "quick-app-core",
  "quick-ui-backend",
  "quick-ui-compiler",
  "slint",
@@ -2862,6 +2870,7 @@ dependencies = [
 name = "quick-ui-bridge"
 version = "0.5.0"
 dependencies = [
+ "quick-app-core",
  "quick-ui-compiler",
  "serde",
  "serde_json",
@@ -2871,6 +2880,15 @@ dependencies = [
 [[package]]
 name = "quick-ui-compiler"
 version = "0.1.0"
+
+[[package]]
+name = "quick-ui-mesh"
+version = "0.5.0"
+dependencies = [
+ "quick-app-core",
+ "quick-ui-bridge",
+ "quick-ui-compiler",
+]
 
 [[package]]
 name = "quick-ui-tui"
@@ -4748,6 +4766,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "quick-app-core",
  "quick-ui-compiler",
 ]
 

@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use quick_app_core::{AppCore, VibrationStrength};
+use quick_ui_compiler::component_types::next_picker_field;
 use quick_ui_compiler::{InputStyle, Item, ItemKind, Menu, Program};
 
 use crate::protocol::{
@@ -23,7 +25,6 @@ const PICKER_ACCEL_32_AT: u32 = 15;
 const MIN_YEAR: i32 = 1900;
 const MAX_YEAR: i32 = 2100;
 const SOUND_PERCENT_MAX: f64 = 100.0;
-const DEFAULT_SOUND_VOLUME: f64 = 0.30;
 
 #[derive(Debug, Clone)]
 enum Value {
@@ -73,14 +74,21 @@ impl Value {
     }
 }
 
+enum CoreSetting {
+    Inverted(bool),
+    SoundEnabled(bool),
+    VibrationEnabled(bool),
+    SoundVolume(f64),
+    MaxFps(Option<u32>),
+    VibrationStrength(VibrationStrength),
+}
+
 #[derive(Debug, Clone)]
 enum OpenOverlay {
     Slider,
     Choice { id: String, highlight: usize },
     Multi { id: String, highlight: usize },
-    Time { id: String, active: i32 },
-    Date { id: String, active: i32 },
-    Color { id: String, active: i32 },
+    Picker { id: String, active: i32 },
 }
 
 pub struct Session {
@@ -91,10 +99,7 @@ pub struct Session {
     overlay: Option<OpenOverlay>,
     editing_id: Option<String>,
     history: Vec<String>,
-    inverted: bool,
-    sound_enabled: bool,
-    vibration_enabled: bool,
-    sound_volume: f64,
+    core: AppCore,
     quit: bool,
     repeat_dir: i8,
     repeat_count: u32,
@@ -103,6 +108,26 @@ pub struct Session {
 
 impl Session {
     pub fn new(program: Program) -> Self {
+        Self::new_for_node(program, "local")
+    }
+
+    /// Build a local session whose replicated app core identifies this node
+    /// by `node_id` for mesh synchronization.
+    pub fn new_for_node(program: Program, node_id: impl Into<String>) -> Self {
+        let mut session = Self::from_parts(program, AppCore::new(node_id));
+        session.sync_core_from_values();
+        session
+    }
+
+    /// Build a session around an existing app-core state (for client-server
+    /// restoration or a mesh node seeded from a peer snapshot).
+    pub fn with_core(program: Program, core: AppCore) -> Self {
+        let mut session = Self::from_parts(program, core);
+        session.sync_values_from_core();
+        session
+    }
+
+    fn from_parts(program: Program, core: AppCore) -> Self {
         let active_menu = program.root_menu.clone();
         let mut values = HashMap::new();
         for menu in &program.menus {
@@ -110,7 +135,7 @@ impl Session {
                 values.insert(item.id.clone(), Value::initial(&item.kind));
             }
         }
-        let mut session = Self {
+        Self {
             program,
             active_menu,
             selected: HashMap::new(),
@@ -118,22 +143,30 @@ impl Session {
             overlay: None,
             editing_id: None,
             history: Vec::new(),
-            inverted: false,
-            sound_enabled: true,
-            vibration_enabled: true,
-            sound_volume: DEFAULT_SOUND_VOLUME,
+            core,
             quit: false,
             repeat_dir: 0,
             repeat_count: 0,
             last_adjust: None,
-        };
-        session.sync_settings();
-        session.inverted = session
-            .values
-            .get("invert")
-            .map(|value| matches!(value, Value::Toggle(true)))
-            .unwrap_or(false);
-        session
+        }
+    }
+
+    pub fn core(&self) -> &AppCore {
+        &self.core
+    }
+
+    pub fn core_snapshot(&self) -> AppCore {
+        self.core.clone()
+    }
+
+    /// Merge a peer's app-core snapshot and reflect changed settings in the UI
+    /// values. Returns whether any visible state changed.
+    pub fn merge_core(&mut self, remote: &AppCore) -> bool {
+        let changed = self.core.merge(remote);
+        if changed {
+            self.sync_values_from_core();
+        }
+        changed
     }
 
     pub fn state(&self) -> UiState {
@@ -159,7 +192,7 @@ impl Session {
         let overlay = self.overlay_state();
         UiState {
             active_menu: self.active_menu.clone(),
-            inverted: self.inverted,
+            inverted: self.core.inverted(),
             can_go_back,
             show_back_dot: can_go_back || overlay.is_some(),
             editing_id: self.editing_id.clone(),
@@ -179,15 +212,16 @@ impl Session {
                 None
             }
         };
-        let sound = if self.sound_enabled && self.sound_volume > 0.0 {
+        self.sync_core_from_values();
+        let sound = if self.core.sound_enabled() && self.core.sound_volume() > 0.0 {
             requested_sound.map(|name| SoundCue {
                 name,
-                volume: self.sound_volume as f32,
+                volume: self.core.sound_volume() as f32,
             })
         } else {
             None
         };
-        let vibrate = requested_sound.is_some() && self.vibration_enabled;
+        let vibrate = requested_sound.is_some() && self.core.vibration_enabled();
         ActionResult {
             state: self.state(),
             sound,
@@ -220,42 +254,146 @@ impl Session {
             .nth(selected)
     }
 
-    fn sync_settings(&mut self) {
-        let mut sound_enabled = None;
-        let mut vibration_enabled = None;
-        let mut volume = None;
+    fn sync_core_from_values(&mut self) {
+        let mut updates = Vec::new();
         for menu in &self.program.menus {
             for item in &menu.items {
-                match (&item.kind, self.values.get(&item.id)) {
-                    (ItemKind::Multi { options, .. }, Some(Value::Multi(checked)))
+                let Some(value) = self.values.get(&item.id) else {
+                    continue;
+                };
+                match (&item.kind, value) {
+                    (ItemKind::Toggle { .. }, Value::Toggle(checked))
+                        if item.id == "invert" =>
+                    {
+                        updates.push(CoreSetting::Inverted(*checked));
+                    }
+                    (ItemKind::Multi { options, .. }, Value::Multi(checked))
                         if item.id == "features" =>
                     {
                         for (index, label) in options.iter().enumerate() {
                             let checked = checked.get(index).copied().unwrap_or(false);
                             match label.as_str() {
-                                "Sound effects" => sound_enabled = Some(checked),
-                                "Vibration" => vibration_enabled = Some(checked),
+                                "Sound effects" => updates.push(CoreSetting::SoundEnabled(checked)),
+                                "Vibration" => updates.push(CoreSetting::VibrationEnabled(checked)),
                                 _ => {}
                             }
                         }
                     }
-                    (ItemKind::Slider { .. }, Some(Value::Slider(value)))
+                    (ItemKind::Slider { .. }, Value::Slider(value))
                         if item.id == "master_volume" =>
                     {
-                        volume = Some((*value / SOUND_PERCENT_MAX).clamp(0.0, 1.0));
+                        updates.push(CoreSetting::SoundVolume(
+                            (*value / SOUND_PERCENT_MAX).clamp(0.0, 1.0),
+                        ));
+                    }
+                    (ItemKind::Choice { options, .. }, Value::Choice(index)) => {
+                        let label = options
+                            .get(usize::try_from(*index).unwrap_or(usize::MAX))
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        match item.id.as_str() {
+                            "fps" | "fps_limit" => {
+                                if label.eq_ignore_ascii_case("not limited") {
+                                    updates.push(CoreSetting::MaxFps(None));
+                                } else if let Ok(fps) = label.parse::<u32>() {
+                                    updates.push(CoreSetting::MaxFps(Some(fps)));
+                                }
+                            }
+                            "vibro" | "vibro_strength" => {
+                                if let Some(strength) = VibrationStrength::parse(label) {
+                                    updates.push(CoreSetting::VibrationStrength(strength));
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                     _ => {}
                 }
             }
         }
-        if let Some(value) = sound_enabled {
-            self.sound_enabled = value;
+        for setting in updates {
+            match setting {
+                CoreSetting::Inverted(value) => {
+                    self.core.set_inverted(value);
+                }
+                CoreSetting::SoundEnabled(value) => {
+                    self.core.set_sound_enabled(value);
+                }
+                CoreSetting::VibrationEnabled(value) => {
+                    self.core.set_vibration_enabled(value);
+                }
+                CoreSetting::SoundVolume(value) => {
+                    self.core.set_sound_volume(value);
+                }
+                CoreSetting::MaxFps(value) => {
+                    self.core.set_max_fps(value);
+                }
+                CoreSetting::VibrationStrength(value) => {
+                    self.core.set_vibration_strength(value);
+                }
+            }
         }
-        if let Some(value) = vibration_enabled {
-            self.vibration_enabled = value;
-        }
-        if let Some(value) = volume {
-            self.sound_volume = value;
+    }
+
+    fn sync_values_from_core(&mut self) {
+        let inverted = self.core.inverted();
+        let sound_enabled = self.core.sound_enabled();
+        let vibration_enabled = self.core.vibration_enabled();
+        let sound_volume = self.core.sound_volume() * SOUND_PERCENT_MAX;
+        let max_fps = self.core.max_fps();
+        let vibration_strength = self.core.vibration_strength();
+
+        for menu in &self.program.menus {
+            for item in &menu.items {
+                match &item.kind {
+                    ItemKind::Toggle { .. } if item.id == "invert" => {
+                        if let Some(Value::Toggle(value)) = self.values.get_mut(&item.id) {
+                            *value = inverted;
+                        }
+                    }
+                    ItemKind::Multi { options, .. } if item.id == "features" => {
+                        if let Some(Value::Multi(checked)) = self.values.get_mut(&item.id) {
+                            for (index, label) in options.iter().enumerate() {
+                                let Some(slot) = checked.get_mut(index) else {
+                                    continue;
+                                };
+                                match label.as_str() {
+                                    "Sound effects" => *slot = sound_enabled,
+                                    "Vibration" => *slot = vibration_enabled,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    ItemKind::Slider { .. } if item.id == "master_volume" => {
+                        if let Some(Value::Slider(value)) = self.values.get_mut(&item.id) {
+                            *value = sound_volume;
+                        }
+                    }
+                    ItemKind::Choice { options, .. }
+                        if matches!(item.id.as_str(), "fps" | "fps_limit") =>
+                    {
+                        if let Some(index) = fps_option_index(options, max_fps) {
+                            if let Some(Value::Choice(value)) = self.values.get_mut(&item.id) {
+                                *value = index;
+                            }
+                        }
+                    }
+                    ItemKind::Choice { options, .. }
+                        if matches!(item.id.as_str(), "vibro" | "vibro_strength") =>
+                    {
+                        let index = options
+                            .iter()
+                            .position(|label| VibrationStrength::parse(label) == Some(vibration_strength));
+                        if let Some(index) = index {
+                            if let Some(Value::Choice(value)) = self.values.get_mut(&item.id) {
+                                *value = i32::try_from(index).unwrap_or(0);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 
@@ -325,9 +463,6 @@ impl Session {
                         return Some(SoundName::Error);
                     }
                     self.values.insert(item.id.clone(), Value::Slider(next));
-                    if item.id == "master_volume" {
-                        self.sound_volume = (next / SOUND_PERCENT_MAX).clamp(0.0, 1.0);
-                    }
                     Some(if delta < 0 {
                         SoundName::GoodAction
                     } else {
@@ -380,104 +515,112 @@ impl Session {
                         Some(SoundName::Select)
                     }
                 }
-                OpenOverlay::Time { id, active } => {
-                    let step = self.accelerated_step(delta);
-                    let Some(Value::Time { hour, minute }) = self.values.get(&id) else {
+                OpenOverlay::Picker { id, active } => {
+                    let Some(item) = self.item_by_id(&id).cloned() else {
                         return Some(SoundName::Error);
                     };
-                    let (hour, minute) = (*hour, *minute);
-                    let (hour, minute) = if active == 0 {
-                        (wrap_i64(i64::from(hour) - step, 24), minute)
-                    } else {
-                        (hour, wrap_i64(i64::from(minute) - step, 60))
-                    };
-                    self.values.insert(id, Value::Time { hour, minute });
-                    Some(if delta < 0 {
-                        SoundName::GoodAction
-                    } else {
-                        SoundName::BadAction
-                    })
-                }
-                OpenOverlay::Date { id, active } => {
-                    let step = self.accelerated_step(delta);
-                    let Some(Value::Date {
-                        year,
-                        month,
-                        day,
-                    }) = self.values.get(&id)
-                    else {
-                        return Some(SoundName::Error);
-                    };
-                    let (year, month, day) = (*year, *month, *day);
-                    let (next_year, next_month, next_day) = if active == 0 {
-                        let next = clamp_i32(i64::from(year) - step, MIN_YEAR, MAX_YEAR);
-                        if next == year {
-                            return Some(SoundName::Error);
+                    match item.kind {
+                        ItemKind::Time { .. } => {
+                            let step = self.accelerated_step(delta);
+                            let Some(Value::Time { hour, minute }) = self.values.get(&id) else {
+                                return Some(SoundName::Error);
+                            };
+                            let (hour, minute) = (*hour, *minute);
+                            let (hour, minute) = if active == 0 {
+                                (wrap_i64(i64::from(hour) - step, 24), minute)
+                            } else {
+                                (hour, wrap_i64(i64::from(minute) - step, 60))
+                            };
+                            self.values.insert(id, Value::Time { hour, minute });
+                            Some(if delta < 0 {
+                                SoundName::GoodAction
+                            } else {
+                                SoundName::BadAction
+                            })
                         }
-                        let limit = days_in_month(next, month);
-                        (next, month, day.min(limit))
-                    } else if active == 1 {
-                        let next = clamp_i32(i64::from(month) - step, 1, 12);
-                        if next == month {
-                            return Some(SoundName::Error);
+                        ItemKind::Date { .. } => {
+                            let step = self.accelerated_step(delta);
+                            let Some(Value::Date {
+                                year,
+                                month,
+                                day,
+                            }) = self.values.get(&id)
+                            else {
+                                return Some(SoundName::Error);
+                            };
+                            let (year, month, day) = (*year, *month, *day);
+                            let (next_year, next_month, next_day) = if active == 0 {
+                                let next = clamp_i32(i64::from(year) - step, MIN_YEAR, MAX_YEAR);
+                                if next == year {
+                                    return Some(SoundName::Error);
+                                }
+                                let limit = days_in_month(next, month);
+                                (next, month, day.min(limit))
+                            } else if active == 1 {
+                                let next = clamp_i32(i64::from(month) - step, 1, 12);
+                                if next == month {
+                                    return Some(SoundName::Error);
+                                }
+                                let limit = days_in_month(year, next);
+                                (year, next, day.min(limit))
+                            } else {
+                                let limit = days_in_month(year, month);
+                                let next = clamp_i32(i64::from(day) - step, 1, limit);
+                                if next == day {
+                                    return Some(SoundName::Error);
+                                }
+                                (year, month, next)
+                            };
+                            self.values.insert(
+                                id,
+                                Value::Date {
+                                    year: next_year,
+                                    month: next_month,
+                                    day: next_day,
+                                },
+                            );
+                            Some(if delta < 0 {
+                                SoundName::GoodAction
+                            } else {
+                                SoundName::BadAction
+                            })
                         }
-                        let limit = days_in_month(year, next);
-                        (year, next, day.min(limit))
-                    } else {
-                        let limit = days_in_month(year, month);
-                        let next = clamp_i32(i64::from(day) - step, 1, limit);
-                        if next == day {
-                            return Some(SoundName::Error);
+                        ItemKind::Color { .. } => {
+                            let step = self.accelerated_step(delta);
+                            let Some(Value::Color { red, green, blue }) = self.values.get(&id)
+                            else {
+                                return Some(SoundName::Error);
+                            };
+                            let (red, green, blue) = (*red, *green, *blue);
+                            let (red, green, blue) = if active == 0 {
+                                let next = clamp_i32(i64::from(red) - step, 0, 255);
+                                if next == red {
+                                    return Some(SoundName::Error);
+                                }
+                                (next, green, blue)
+                            } else if active == 1 {
+                                let next = clamp_i32(i64::from(green) - step, 0, 255);
+                                if next == green {
+                                    return Some(SoundName::Error);
+                                }
+                                (red, next, blue)
+                            } else {
+                                let next = clamp_i32(i64::from(blue) - step, 0, 255);
+                                if next == blue {
+                                    return Some(SoundName::Error);
+                                }
+                                (red, green, next)
+                            };
+                            self.values
+                                .insert(id, Value::Color { red, green, blue });
+                            Some(if delta < 0 {
+                                SoundName::GoodAction
+                            } else {
+                                SoundName::BadAction
+                            })
                         }
-                        (year, month, next)
-                    };
-                    self.values.insert(
-                        id,
-                        Value::Date {
-                            year: next_year,
-                            month: next_month,
-                            day: next_day,
-                        },
-                    );
-                    Some(if delta < 0 {
-                        SoundName::GoodAction
-                    } else {
-                        SoundName::BadAction
-                    })
-                }
-                OpenOverlay::Color { id, active } => {
-                    let step = self.accelerated_step(delta);
-                    let Some(Value::Color { red, green, blue }) = self.values.get(&id)
-                    else {
-                        return Some(SoundName::Error);
-                    };
-                    let (red, green, blue) = (*red, *green, *blue);
-                    let (red, green, blue) = if active == 0 {
-                        let next = clamp_i32(i64::from(red) - step, 0, 255);
-                        if next == red {
-                            return Some(SoundName::Error);
-                        }
-                        (next, green, blue)
-                    } else if active == 1 {
-                        let next = clamp_i32(i64::from(green) - step, 0, 255);
-                        if next == green {
-                            return Some(SoundName::Error);
-                        }
-                        (red, next, blue)
-                    } else {
-                        let next = clamp_i32(i64::from(blue) - step, 0, 255);
-                        if next == blue {
-                            return Some(SoundName::Error);
-                        }
-                        (red, green, next)
-                    };
-                    self.values
-                        .insert(id, Value::Color { red, green, blue });
-                    Some(if delta < 0 {
-                        SoundName::GoodAction
-                    } else {
-                        SoundName::BadAction
-                    })
+                        _ => Some(SoundName::Error),
+                    }
                 }
             };
         }
@@ -545,31 +688,18 @@ impl Session {
                     if let Some(slot) = checked.get_mut(highlight) {
                         *slot = !*slot;
                     }
-                    if id == "features" {
-                        self.sync_settings();
-                    }
                     Some(SoundName::GoodAction)
                 }
-                OpenOverlay::Time { id, active } => {
-                    self.overlay = Some(OpenOverlay::Time {
+                OpenOverlay::Picker { id, active } => {
+                    let Some(field_count) = self
+                        .item_by_id(&id)
+                        .and_then(|item| item.kind.picker_field_count())
+                    else {
+                        return Some(SoundName::Error);
+                    };
+                    self.overlay = Some(OpenOverlay::Picker {
                         id,
-                        active: (active + 1) % 2,
-                    });
-                    self.reset_repeat();
-                    Some(SoundName::GoodAction)
-                }
-                OpenOverlay::Date { id, active } => {
-                    self.overlay = Some(OpenOverlay::Date {
-                        id,
-                        active: (active + 1) % 3,
-                    });
-                    self.reset_repeat();
-                    Some(SoundName::GoodAction)
-                }
-                OpenOverlay::Color { id, active } => {
-                    self.overlay = Some(OpenOverlay::Color {
-                        id,
-                        active: (active + 1) % 3,
+                        active: next_picker_field(active, field_count),
                     });
                     self.reset_repeat();
                     Some(SoundName::GoodAction)
@@ -596,9 +726,6 @@ impl Session {
                 };
                 let next = !current;
                 self.values.insert(item.id.clone(), Value::Toggle(next));
-                if item.id == "invert" {
-                    self.inverted = next;
-                }
                 Some(SoundName::GoodAction)
             }
             ItemKind::Slider { .. } => {
@@ -629,24 +756,8 @@ impl Session {
                 });
                 Some(SoundName::GoodAction)
             }
-            ItemKind::Time { .. } => {
-                self.overlay = Some(OpenOverlay::Time {
-                    id: item.id,
-                    active: 0,
-                });
-                self.reset_repeat();
-                Some(SoundName::GoodAction)
-            }
-            ItemKind::Date { .. } => {
-                self.overlay = Some(OpenOverlay::Date {
-                    id: item.id,
-                    active: 0,
-                });
-                self.reset_repeat();
-                Some(SoundName::GoodAction)
-            }
-            ItemKind::Color { .. } => {
-                self.overlay = Some(OpenOverlay::Color {
+            ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. } => {
+                self.overlay = Some(OpenOverlay::Picker {
                     id: item.id,
                     active: 0,
                 });
@@ -944,55 +1055,49 @@ impl Session {
                         .collect(),
                 })
             }
-            OpenOverlay::Time { id, active } => {
+            OpenOverlay::Picker { id, active } => {
                 let item = self.item_by_id(id)?;
-                let ItemKind::Time { label, .. } = &item.kind else {
-                    return None;
-                };
-                let (hour, minute) = match self.values.get(id) {
-                    Some(Value::Time { hour, minute }) => (*hour, *minute),
-                    _ => return None,
-                };
-                Some(OverlayState::Time {
-                    label: label.clone(),
-                    hour,
-                    minute,
-                    active_field: *active,
-                })
-            }
-            OpenOverlay::Date { id, active } => {
-                let item = self.item_by_id(id)?;
-                let ItemKind::Date { label, .. } = &item.kind else {
-                    return None;
-                };
-                let (year, month, day) = match self.values.get(id) {
-                    Some(Value::Date { year, month, day }) => (*year, *month, *day),
-                    _ => return None,
-                };
-                Some(OverlayState::Date {
-                    label: label.clone(),
-                    year,
-                    month,
-                    day,
-                    active_field: *active,
-                })
-            }
-            OpenOverlay::Color { id, active } => {
-                let item = self.item_by_id(id)?;
-                let ItemKind::Color { label, .. } = &item.kind else {
-                    return None;
-                };
-                let (red, green, blue) = match self.values.get(id) {
-                    Some(Value::Color { red, green, blue }) => (*red, *green, *blue),
-                    _ => return None,
-                };
-                Some(OverlayState::Color {
-                    label: label.clone(),
-                    red,
-                    green,
-                    blue,
-                    active_field: *active,
-                })
+                match &item.kind {
+                    ItemKind::Time { label, .. } => {
+                        let (hour, minute) = match self.values.get(id) {
+                            Some(Value::Time { hour, minute }) => (*hour, *minute),
+                            _ => return None,
+                        };
+                        Some(OverlayState::Time {
+                            label: label.clone(),
+                            hour,
+                            minute,
+                            active_field: *active,
+                        })
+                    }
+                    ItemKind::Date { label, .. } => {
+                        let (year, month, day) = match self.values.get(id) {
+                            Some(Value::Date { year, month, day }) => (*year, *month, *day),
+                            _ => return None,
+                        };
+                        Some(OverlayState::Date {
+                            label: label.clone(),
+                            year,
+                            month,
+                            day,
+                            active_field: *active,
+                        })
+                    }
+                    ItemKind::Color { label, .. } => {
+                        let (red, green, blue) = match self.values.get(id) {
+                            Some(Value::Color { red, green, blue }) => (*red, *green, *blue),
+                            _ => return None,
+                        };
+                        Some(OverlayState::Color {
+                            label: label.clone(),
+                            red,
+                            green,
+                            blue,
+                            active_field: *active,
+                        })
+                    }
+                    _ => None,
+                }
             }
         }
     }
@@ -1022,6 +1127,16 @@ fn clamp_i32(value: i64, minimum: i32, maximum: i32) -> i32 {
 
 fn wrap_i64(value: i64, modulus: i64) -> i32 {
     (((value % modulus) + modulus) % modulus) as i32
+}
+
+fn fps_option_index(options: &[String], max_fps: Option<u32>) -> Option<i32> {
+    options
+        .iter()
+        .position(|label| match max_fps {
+            None => label.eq_ignore_ascii_case("not limited"),
+            Some(fps) => label.trim().parse::<u32>().ok() == Some(fps),
+        })
+        .and_then(|index| i32::try_from(index).ok())
 }
 
 fn days_in_month(year: i32, month: i32) -> i32 {
@@ -1299,6 +1414,92 @@ menu playground
         }
     }
 
+    fn open_playground_picker(ordinal: usize) -> Session {
+        let mut session = test_session();
+        for _ in 0..4 {
+            select_by(&mut session, 1);
+        }
+        good(&mut session);
+        for _ in 0..ordinal {
+            select_by(&mut session, 1);
+        }
+        session
+    }
+
+    fn open_picker(ordinal: usize) -> Session {
+        let mut session = open_playground_picker(ordinal);
+        good(&mut session);
+        session
+    }
+
+    #[test]
+    fn picker_field_navigation_and_bad_cancellation() {
+        // Time: 2 fields, right cycles, left closes from any field.
+        let mut session = open_picker(4);
+        assert!(matches!(
+            session.state().overlay,
+            Some(OverlayState::Time { active_field: 0, .. })
+        ));
+        let next = good(&mut session);
+        assert!(matches!(
+            next.state.overlay,
+            Some(OverlayState::Time { active_field: 1, .. })
+        ));
+        assert_eq!(next.sound.unwrap().name, SoundName::GoodAction);
+        let cancelled = bad(&mut session);
+        assert!(cancelled.state.overlay.is_none());
+        assert_eq!(cancelled.sound.unwrap().name, SoundName::BadAction);
+
+        let mut session = open_picker(4);
+        good(&mut session);
+        let wrapped = good(&mut session);
+        assert!(matches!(
+            wrapped.state.overlay,
+            Some(OverlayState::Time { active_field: 0, .. })
+        ));
+        assert!(bad(&mut session).state.overlay.is_none());
+
+        // Date: 3 fields, right wraps day -> year, left escapes from any field.
+        let mut session = open_picker(5);
+        good(&mut session);
+        assert!(matches!(
+            good(&mut session).state.overlay,
+            Some(OverlayState::Date { active_field: 2, .. })
+        ));
+        let cancelled = bad(&mut session);
+        assert!(cancelled.state.overlay.is_none());
+        assert_eq!(cancelled.sound.unwrap().name, SoundName::BadAction);
+
+        let mut session = open_picker(5);
+        good(&mut session);
+        good(&mut session);
+        assert!(matches!(
+            good(&mut session).state.overlay,
+            Some(OverlayState::Date { active_field: 0, .. })
+        ));
+        assert!(bad(&mut session).state.overlay.is_none());
+
+        // Color: 3 channels with the same shared navigation.
+        let mut session = open_picker(6);
+        good(&mut session);
+        assert!(matches!(
+            good(&mut session).state.overlay,
+            Some(OverlayState::Color { active_field: 2, .. })
+        ));
+        let cancelled = bad(&mut session);
+        assert!(cancelled.state.overlay.is_none());
+        assert_eq!(cancelled.sound.unwrap().name, SoundName::BadAction);
+
+        let mut session = open_picker(6);
+        good(&mut session);
+        good(&mut session);
+        assert!(matches!(
+            good(&mut session).state.overlay,
+            Some(OverlayState::Color { active_field: 0, .. })
+        ));
+        assert!(bad(&mut session).state.overlay.is_none());
+    }
+
     #[test]
     fn quit_and_sound_settings() {
         let mut session = test_session();
@@ -1323,5 +1524,56 @@ menu playground
         // Open chooser again and press Good: no sound should be emitted now.
         let result = good(&mut session);
         assert!(result.sound.is_none());
+    }
+
+    #[test]
+    fn mesh_core_snapshot_merges_settings_into_ui() {
+        let mut session = test_session();
+        for _ in 0..4 {
+            select_by(&mut session, 1);
+        }
+        good(&mut session);
+
+        let mut remote = AppCore::new("peer-node");
+        remote.set_inverted(true);
+        remote.set_sound_enabled(false);
+        remote.set_sound_volume(0.75);
+        remote.set_max_fps(Some(60));
+        remote.set_vibration_strength(VibrationStrength::Weak);
+        assert!(session.merge_core(&remote));
+        assert!(!session.merge_core(&remote));
+
+        let state = session.state();
+        assert!(state.inverted);
+        assert_eq!(toggle_state(&state, "invert"), None);
+        assert_eq!(slider_value(&state, "master_volume"), Some(75.0));
+        assert!(state.items.iter().any(|item| matches!(
+            item,
+            ItemState::Choice {
+                id,
+                value_text,
+                ..
+            } if id == "fps" && value_text == "60"
+        )));
+        assert!(state.items.iter().any(|item| matches!(
+            item,
+            ItemState::Choice {
+                id,
+                value_text,
+                ..
+            } if id == "vibro" && value_text == "Weak"
+        )));
+        assert!(state.items.iter().any(|item| matches!(
+            item,
+            ItemState::Multi {
+                id,
+                value_text,
+                ..
+            } if id == "features" && value_text == "1/2"
+        )));
+
+        assert!(!session.core().sound_enabled());
+        assert_eq!(session.core().sound_volume(), 0.75);
+        assert!(select_by(&mut session, 1).sound.is_none());
     }
 }

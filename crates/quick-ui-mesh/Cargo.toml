@@ -1,0 +1,15 @@
+[package]
+name = "quick-ui-mesh"
+version = "0.5.0"
+edition = "2021"
+license = "MIT OR GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "quick-ui-mesh"
+path = "src/main.rs"
+
+[dependencies]
+quick-app-core = { path = "../quick-app-core" }
+quick-ui-bridge = { path = "../quick-ui-bridge" }
+quick-ui-compiler = { path = "../quick-ui-compiler" }

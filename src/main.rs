@@ -2,6 +2,8 @@ mod platform;
 
 use std::{cell::RefCell, rc::Rc};
 
+use quick_app_core::{AppCore, VibrationStrength as CoreVibrationStrength};
+
 slint::include_modules!();
 
 include!(concat!(env!("OUT_DIR"), "/quick_ui_model.rs"));
@@ -59,11 +61,29 @@ fn fps_limit_from_option(max_fps: Option<u32>) -> FpsLimit {
     }
 }
 
-fn map_vibration_strength(strength: VibroStrength) -> quick_ui_backend::VibrationStrength {
+fn map_backend_vibration_strength(
+    strength: CoreVibrationStrength,
+) -> quick_ui_backend::VibrationStrength {
     match strength {
-        VibroStrength::Weak => quick_ui_backend::VibrationStrength::Weak,
-        VibroStrength::Normal => quick_ui_backend::VibrationStrength::Normal,
-        VibroStrength::Strong => quick_ui_backend::VibrationStrength::Strong,
+        CoreVibrationStrength::Weak => quick_ui_backend::VibrationStrength::Weak,
+        CoreVibrationStrength::Normal => quick_ui_backend::VibrationStrength::Normal,
+        CoreVibrationStrength::Strong => quick_ui_backend::VibrationStrength::Strong,
+    }
+}
+
+fn map_ui_vibration_strength(strength: CoreVibrationStrength) -> VibroStrength {
+    match strength {
+        CoreVibrationStrength::Weak => VibroStrength::Weak,
+        CoreVibrationStrength::Normal => VibroStrength::Normal,
+        CoreVibrationStrength::Strong => VibroStrength::Strong,
+    }
+}
+
+fn core_vibration_strength(strength: VibroStrength) -> CoreVibrationStrength {
+    match strength {
+        VibroStrength::Weak => CoreVibrationStrength::Weak,
+        VibroStrength::Normal => CoreVibrationStrength::Normal,
+        VibroStrength::Strong => CoreVibrationStrength::Strong,
     }
 }
 
@@ -73,47 +93,67 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = QuickUiWindow::new()?;
     install_quick_ui_hooks(&ui);
-    apply_theme(&ui, false);
-    ui.set_features_0_checked(options.sound.enabled);
-    ui.set_features_1_checked(options.vibration.enabled);
-    ui.set_master_volume_value(options.sound.volume * PERCENT_MAX);
-    ui.set_fps_limit_value(fps_limit_from_option(options.max_fps).as_value());
-    ui.set_vibro_strength_value(
-        match options.vibration.strength {
-            quick_ui_backend::VibrationStrength::Weak => VibroStrength::Weak,
-            quick_ui_backend::VibrationStrength::Normal => VibroStrength::Normal,
-            quick_ui_backend::VibrationStrength::Strong => VibroStrength::Strong,
-        }
-        .as_value(),
-    );
+    let core = Rc::new(RefCell::new(AppCore::default()));
+    {
+        let core = core.borrow();
+        apply_theme(&ui, core.inverted());
+        ui.set_features_0_checked(core.sound_enabled());
+        ui.set_features_1_checked(core.vibration_enabled());
+        ui.set_master_volume_value((core.sound_volume() * f64::from(PERCENT_MAX)) as f32);
+        ui.set_fps_limit_value(fps_limit_from_option(core.max_fps()).as_value());
+        ui.set_vibro_strength_value(map_ui_vibration_strength(core.vibration_strength()).as_value());
+    }
 
     ui.on_play_sound(|sound| {
         quick_ui_backend::play_sound(map_sound(sound));
         quick_ui_backend::vibrate();
     });
-    ui.on_master_volume_changed(|value| {
-        quick_ui_backend::set_sound_volume(value / PERCENT_MAX);
+    ui.on_master_volume_changed({
+        let core = core.clone();
+        move |value| {
+            core.borrow_mut()
+                .set_sound_volume(f64::from(value) / f64::from(PERCENT_MAX));
+            quick_ui_backend::set_sound_volume(core.borrow().sound_volume() as f32);
+        }
     });
     ui.on_features_changed({
         let ui_weak = ui.as_weak();
+        let core = core.clone();
         move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let features = Features::from_flags([
                 ui.get_features_0_checked(),
                 ui.get_features_1_checked(),
             ]);
-            quick_ui_backend::set_sound_enabled(features.sound_effects);
-            quick_ui_backend::set_vibration_enabled(features.vibration);
+            {
+                let mut core = core.borrow_mut();
+                core.set_sound_enabled(features.sound_effects);
+                core.set_vibration_enabled(features.vibration);
+            }
+            let core = core.borrow();
+            quick_ui_backend::set_sound_enabled(core.sound_enabled());
+            quick_ui_backend::set_vibration_enabled(core.vibration_enabled());
         }
     });
-    ui.on_vibro_strength_changed(|value| {
-        if let Some(strength) = VibroStrength::from_value(value) {
-            quick_ui_backend::set_vibration_strength(map_vibration_strength(strength));
+    ui.on_vibro_strength_changed({
+        let core = core.clone();
+        move |value| {
+            if let Some(strength) = VibroStrength::from_value(value) {
+                let strength = core_vibration_strength(strength);
+                core.borrow_mut().set_vibration_strength(strength);
+                quick_ui_backend::set_vibration_strength(map_backend_vibration_strength(
+                    core.borrow().vibration_strength(),
+                ));
+            }
         }
     });
-    ui.on_fps_limit_changed(|value| {
-        if let Some(limit) = FpsLimit::from_value(value) {
-            quick_ui_backend::set_max_fps(fps_limit_to_value(limit));
+    ui.on_fps_limit_changed({
+        let core = core.clone();
+        move |value| {
+            if let Some(limit) = FpsLimit::from_value(value) {
+                core.borrow_mut().set_max_fps(fps_limit_to_value(limit));
+                quick_ui_backend::set_max_fps(core.borrow().max_fps());
+            }
         }
     });
     let history = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -144,9 +184,11 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_invert_toggled({
         let ui_weak = ui.as_weak();
+        let core = core.clone();
         move |checked| {
+            core.borrow_mut().set_inverted(checked);
             if let Some(ui) = ui_weak.upgrade() {
-                apply_theme(&ui, checked);
+                apply_theme(&ui, core.borrow().inverted());
             }
         }
     });
