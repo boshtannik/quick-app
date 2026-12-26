@@ -7,11 +7,39 @@ use std::process::ExitCode;
 
 use quick_ui_renderer::{run_native, NativeOptions};
 
+fn has_ui(root: &Path) -> bool {
+    root.join("ui/screens/main.qui").is_file() && root.join("template.toml").is_file()
+}
+
 fn project_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    if let Ok(root) = env::var("QUICK_UI_ROOT") {
+        let path = PathBuf::from(root);
+        if has_ui(&path) {
+            return path;
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            for candidate in [
+                bin_dir.join("../share/quick-ui-sdl2"),
+                bin_dir.join("quick-ui-sdl2-data"),
+            ] {
+                if has_ui(&candidate) {
+                    return candidate.canonicalize().unwrap_or(candidate);
+                }
+            }
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if has_ui(&dev) {
+        return dev.canonicalize().unwrap_or(dev);
+    }
+    if let Ok(cwd) = env::current_dir() {
+        if has_ui(&cwd) {
+            return cwd;
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn app_version(root: &Path) -> String {
