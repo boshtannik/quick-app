@@ -62,6 +62,8 @@ pub enum NativeEvent {
     Resize { width: i32, height: i32 },
     Key(NativeKey),
     Text(String),
+    /// Pointer coordinates are normalized window fractions (0.0..=1.0),
+    /// independent of UI scale and layout.
     PointerDown { x: f32, y: f32 },
     PointerMove { x: f32, y: f32 },
     PointerUp { x: f32, y: f32 },
@@ -73,7 +75,9 @@ pub trait NativeHost {
     /// Current logical window size.
     fn logical_size(&self) -> (i32, i32);
 
-    /// Drain pending input events into `events`, delivered in logical coords.
+    /// Drain pending input events into `events`. Pointer events must use
+    /// normalized window coordinates (0.0..=1.0), never scale-dependent
+    /// logical pixels, so gestures stay stable across UI-scale changes.
     fn poll_events(&mut self, events: &mut Vec<NativeEvent>) -> Result<(), String>;
 
     /// Clear and draw one frame of the shared `UiState`, then present it.
@@ -118,6 +122,11 @@ fn sync_platform(session: &Session) {
     feedback::set_strength(map_vibration_strength(core.vibration_strength()));
 }
 
+/// Swipe recognition over normalized pointer coordinates.
+///
+/// The logical surface size is captured on pointer-down so a UI-scale change
+/// during an active gesture cannot move the coordinate origin or change the
+/// step threshold mid-swipe. Subsequent gestures use the new scale.
 #[derive(Default)]
 struct Swipe {
     tracking: bool,
@@ -125,25 +134,35 @@ struct Swipe {
     vertical: bool,
     start_x: f32,
     start_y: f32,
+    width: f32,
+    height: f32,
     last_steps: i32,
 }
 
 impl Swipe {
-    fn down(&mut self, x: f32, y: f32) {
+    fn down(&mut self, x: f32, y: f32, width: i32, height: i32) {
         self.tracking = true;
         self.horizontal = false;
         self.vertical = false;
         self.start_x = x;
         self.start_y = y;
+        self.width = width.max(1) as f32;
+        self.height = height.max(1) as f32;
         self.last_steps = 0;
+    }
+
+    fn displacement(&self, x: f32, y: f32) -> (f32, f32) {
+        (
+            (x - self.start_x) * self.width,
+            (y - self.start_y) * self.height,
+        )
     }
 
     fn movement(&mut self, x: f32, y: f32, actions: &mut Vec<ClientAction>) {
         if !self.tracking {
             return;
         }
-        let dx = x - self.start_x;
-        let dy = y - self.start_y;
+        let (dx, dy) = self.displacement(x, y);
         if !self.horizontal && !self.vertical {
             if dx.abs() >= SWIPE_STEP || dy.abs() >= SWIPE_STEP {
                 if dx.abs() >= dy.abs() {
@@ -171,7 +190,7 @@ impl Swipe {
         }
         self.tracking = false;
         if self.horizontal {
-            let dx = x - self.start_x;
+            let (dx, _) = self.displacement(x, y);
             if dx.abs() >= SWIPE_STEP {
                 actions.push(if dx > 0.0 {
                     ClientAction::Good
@@ -180,7 +199,6 @@ impl Swipe {
                 });
             }
         }
-        let _ = y;
     }
 }
 
@@ -487,7 +505,7 @@ pub fn run_with_host(mut session: Session, mut host: Box<dyn NativeHost>) -> Res
                         }
                     }
                 }
-                NativeEvent::PointerDown { x, y } => swipe.down(x, y),
+                NativeEvent::PointerDown { x, y } => swipe.down(x, y, width, height),
                 NativeEvent::PointerMove { x, y } => {
                     if swipe.tracking {
                         swipe.movement(x, y, &mut actions);
@@ -662,20 +680,39 @@ mod tests {
     fn swipe_gestures_map_to_client_actions() {
         let mut swipe = Swipe::default();
         let mut actions = Vec::new();
-        swipe.down(10.0, 10.0);
-        swipe.movement(10.0, 82.0, &mut actions);
-        swipe.up(10.0, 82.0, &mut actions);
+        // Normalized coordinates over a 100x100 logical surface: dy=72 => 3 steps.
+        swipe.down(0.0, 0.0, 100, 100);
+        swipe.movement(0.0, 0.72, &mut actions);
+        swipe.up(0.0, 0.72, &mut actions);
         assert_eq!(actions, vec![ClientAction::SelectBy { delta: 3 }]);
         actions.clear();
-        swipe.down(10.0, 10.0);
-        swipe.movement(80.0, 10.0, &mut actions);
-        swipe.up(80.0, 10.0, &mut actions);
+        swipe.down(0.0, 0.0, 100, 100);
+        swipe.movement(0.72, 0.0, &mut actions);
+        swipe.up(0.72, 0.0, &mut actions);
         assert_eq!(actions, vec![ClientAction::Good]);
         actions.clear();
-        swipe.down(80.0, 10.0);
-        swipe.movement(10.0, 10.0, &mut actions);
-        swipe.up(10.0, 10.0, &mut actions);
+        swipe.down(0.72, 0.0, 100, 100);
+        swipe.movement(0.0, 0.0, &mut actions);
+        swipe.up(0.0, 0.0, &mut actions);
         assert_eq!(actions, vec![ClientAction::Bad]);
+    }
+
+    #[test]
+    fn active_swipe_ignores_ui_scale_changes() {
+        let mut swipe = Swipe::default();
+        let mut actions = Vec::new();
+        // Start at 100% UI scale (logical 240x426). A normalized 24/426 move
+        // is one logical step.
+        swipe.down(0.5, 0.5, 240, 426);
+        swipe.movement(0.5, 0.5 + 24.5 / 426.0, &mut actions);
+        assert_eq!(actions, vec![ClientAction::SelectBy { delta: 1 }]);
+        let before = actions.len();
+        // Even if the UI layout is now scaled up (smaller logical 160x284),
+        // the ongoing swipe keeps its down-time logical surface and yields
+        // no jump. Native loop passes the new size only on the next down.
+        swipe.movement(0.5, 0.5 + 49.0 / 426.0, &mut actions);
+        assert_eq!(actions.len(), before + 1);
+        assert!(matches!(actions.last(), Some(ClientAction::SelectBy { delta: 1 })));
     }
 
     #[test]

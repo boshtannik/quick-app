@@ -15,6 +15,7 @@ let swipe = {
   horizontal: false,
   vertical: false,
   lastSteps: 0,
+  step: SWIPE_STEP,
 };
 
 function el(tag, className, text) {
@@ -469,6 +470,9 @@ root.addEventListener("pointerdown", (event) => {
     horizontal: false,
     vertical: false,
     lastSteps: 0,
+    // Freeze the physical step threshold for this gesture so changing UI
+    // scale mid-swipe cannot alter swipe intensity.
+    step: swipeStep(),
   };
   try {
     root.setPointerCapture(event.pointerId);
@@ -481,7 +485,7 @@ root.addEventListener("pointermove", (event) => {
   if (!swipe.tracking || event.pointerId !== swipe.pointerId) return;
   const dx = event.clientX - swipe.startX;
   const dy = event.clientY - swipe.startY;
-  const step = swipeStep();
+  const step = swipe.step;
   if (!swipe.horizontal && !swipe.vertical) {
     if (Math.abs(dx) >= step || Math.abs(dy) >= step) {
       if (Math.abs(dx) >= Math.abs(dy)) swipe.horizontal = true;
@@ -505,7 +509,7 @@ function finishSwipe(event, cancelled) {
   if (cancelled) return;
   if (swipe.horizontal) {
     const dx = event.clientX - swipe.startX;
-    if (Math.abs(dx) >= swipeStep()) {
+    if (Math.abs(dx) >= swipe.step) {
       send({ action: dx > 0 ? "good" : "bad" });
     }
   }

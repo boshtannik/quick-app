@@ -718,3 +718,19 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Applied in the HTML client with a CSS transform and scaled swipe threshold;
   the ANSI/TUI client deliberately ignores it.
 - Added AppCore, Session, renderer mock-host and SDL logical-size tests.
+
+## 2026-12-26 — stable swipe coordinates across UI-scale changes
+
+- Root cause of asymmetric slider swipes while scaling UI: pointer events were
+  converted to logical pixels using the current UI scale, while an active swipe
+  retained its start position from the old logical coordinate space. Changing
+  scale mid-drag compressed/expanded the coordinate space and injected extra
+  swipe steps.
+- Established the contract: `NativeHost` delivers pointer coordinates as
+  window-normalized `0..1` values; `native::Swipe` captures the logical surface
+  size on pointer-down and uses it for the entire gesture (threshold included).
+  A UI-scale change during a drag no longer jumps or changes intensity; the
+  next gesture uses the new scale.
+- Updated SDL2 host to emit normalized mouse/touch coordinates, updated the
+  HTML client to freeze its swipe threshold per gesture, and added a regression
+  test for scale changes mid-swipe.

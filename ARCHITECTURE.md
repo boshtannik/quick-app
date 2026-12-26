@@ -503,7 +503,11 @@ The native frontend is split into a backend-neutral loop and host adapter:
 
 - `quick-ui-renderer::native` owns `NativeHost`, `NativeOptions`, normalized
   `NativeEvent`/`NativeKey` input, swipe recognition, text editing, Maliit IME
-  events, audio/vibration sync, frame pacing and `run_with_host`.
+  events, audio/vibration sync, frame pacing and `run_with_host`. Hosts deliver
+  pointer coordinates as window-normalized `0..1` values (independent of UI
+  scale); swipe recognition captures the logical surface size on pointer-down,
+  so a UI-scale change during an active drag cannot jump coordinates or alter
+  swipe intensity. The next gesture picks up the new scale.
 - `quick-ui-renderer::sdl` is one `NativeHost` implementation: SDL2 window,
   event polling, antialiased atlas textures and `SDL_Renderer` canvas.
 - `quick-ui-renderer::draw` and `font` are backend-neutral. Any replacement

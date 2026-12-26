@@ -579,7 +579,6 @@ impl NativeHost for SdlHost {
     }
 
     fn poll_events(&mut self, events: &mut Vec<NativeEvent>) -> Result<(), String> {
-        let (mut width, mut height) = self.logical_size();
         loop {
             let mut event: SdlEvent = unsafe { std::mem::zeroed() };
             if unsafe { SDL_PollEvent(&mut event) } == 0 {
@@ -598,8 +597,6 @@ impl NativeHost for SdlHost {
                                 self.physical_height,
                                 self.scale as f32 * self.ui_scale,
                             );
-                            width = next_width;
-                            height = next_height;
                             events.push(NativeEvent::Resize {
                                 width: next_width,
                                 height: next_height,
@@ -628,24 +625,24 @@ impl NativeHost for SdlHost {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
                         events.push(NativeEvent::PointerDown {
-                            x: button.x as f32 * width as f32 / self.physical_width.max(1) as f32,
-                            y: button.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                            x: button.x as f32 / self.physical_width.max(1) as f32,
+                            y: button.y as f32 / self.physical_height.max(1) as f32,
                         });
                     }
                 }
                 SDL_MOUSEMOTION => {
                     let motion: SdlMouseMotionEvent = unsafe { cast_event(&event) };
                     events.push(NativeEvent::PointerMove {
-                        x: motion.x as f32 * width as f32 / self.physical_width.max(1) as f32,
-                        y: motion.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                        x: motion.x as f32 / self.physical_width.max(1) as f32,
+                        y: motion.y as f32 / self.physical_height.max(1) as f32,
                     });
                 }
                 SDL_MOUSEBUTTONUP => {
                     let button: SdlMouseButtonEvent = unsafe { cast_event(&event) };
                     if button.button == SDL_BUTTON_LEFT {
                         events.push(NativeEvent::PointerUp {
-                            x: button.x as f32 * width as f32 / self.physical_width.max(1) as f32,
-                            y: button.y as f32 * height as f32 / self.physical_height.max(1) as f32,
+                            x: button.x as f32 / self.physical_width.max(1) as f32,
+                            y: button.y as f32 / self.physical_height.max(1) as f32,
                         });
                     }
                 }
@@ -658,22 +655,22 @@ impl NativeHost for SdlHost {
                 SDL_FINGERDOWN => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
                     events.push(NativeEvent::PointerDown {
-                        x: finger.x * width as f32,
-                        y: finger.y * height as f32,
+                        x: finger.x,
+                        y: finger.y,
                     });
                 }
                 SDL_FINGERMOTION => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
                     events.push(NativeEvent::PointerMove {
-                        x: finger.x * width as f32,
-                        y: finger.y * height as f32,
+                        x: finger.x,
+                        y: finger.y,
                     });
                 }
                 SDL_FINGERUP => {
                     let finger: SdlTouchFingerEvent = unsafe { cast_event(&event) };
                     events.push(NativeEvent::PointerUp {
-                        x: finger.x * width as f32,
-                        y: finger.y * height as f32,
+                        x: finger.x,
+                        y: finger.y,
                     });
                 }
                 _ => {}
