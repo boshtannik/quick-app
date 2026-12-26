@@ -235,6 +235,7 @@ extern "C" {
     ) -> *mut SdlTexture;
     fn SDL_DestroyTexture(texture: *mut SdlTexture);
     fn SDL_SetTextureBlendMode(texture: *mut SdlTexture, blend_mode: c_int) -> c_int;
+    fn SDL_SetTextureScaleMode(texture: *mut SdlTexture, scale_mode: c_int) -> c_int;
     fn SDL_SetTextureColorMod(texture: *mut SdlTexture, r: u8, g: u8, b: u8) -> c_int;
     fn SDL_UpdateTexture(
         texture: *mut SdlTexture,
@@ -259,9 +260,19 @@ unsafe fn cast_event<T: Copy>(event: &SdlEvent) -> T {
     *(&*event as *const SdlEvent as *const T)
 }
 
-fn logical_size(width: i32, height: i32, scale: u32) -> (i32, i32) {
-    let scale = scale.max(1) as i32;
-    ((width / scale).max(1), (height / scale).max(1))
+fn logical_size(width: i32, height: i32, scale: f32) -> (i32, i32) {
+    if width <= 0 || height <= 0 {
+        return (1, 1);
+    }
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    (
+        ((width as f32 / scale).floor() as i32).max(1),
+        ((height as f32 / scale).floor() as i32).max(1),
+    )
 }
 
 fn map_scancode(scancode: i32) -> Option<NativeKey> {
@@ -411,6 +422,7 @@ impl GlyphCache {
                 return None;
             }
             SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(texture, 1);
             SDL_UpdateTexture(
                 texture,
                 std::ptr::null(),
@@ -440,7 +452,7 @@ impl GlyphCache {
 
 struct SdlCanvas<'a> {
     renderer: &'a mut SdlRenderer,
-    scale: i32,
+    scale: f32,
     glyphs: &'a mut GlyphCache,
 }
 
@@ -449,12 +461,16 @@ impl Canvas for SdlCanvas<'_> {
         if rect.w <= 0 || rect.h <= 0 {
             return;
         }
-        let scale = self.scale.max(1);
+        let scale = self.scale.max(0.01);
+        let left = (rect.x as f32 * scale).round() as i32;
+        let top = (rect.y as f32 * scale).round() as i32;
+        let right = ((rect.x + rect.w) as f32 * scale).round() as i32;
+        let bottom = ((rect.y + rect.h) as f32 * scale).round() as i32;
         let rect = SdlRect {
-            x: rect.x * scale,
-            y: rect.y * scale,
-            w: rect.w * scale,
-            h: rect.h * scale,
+            x: left,
+            y: top,
+            w: right - left,
+            h: bottom - top,
         };
         unsafe {
             SDL_SetRenderDrawColor(self.renderer, color.r, color.g, color.b, color.a);
@@ -474,7 +490,7 @@ impl Canvas for SdlCanvas<'_> {
         if text.is_empty() {
             return;
         }
-        let physical_scale = self.scale.max(1) as f32;
+        let physical_scale = self.scale.max(0.01);
         let atlas_scale = font::device_scale().max(1) as f32;
         let glyph_scale = physical_scale / atlas_scale;
         let width = font::text_width(text, scale);
@@ -521,6 +537,7 @@ struct SdlHost {
     physical_width: i32,
     physical_height: i32,
     scale: u32,
+    ui_scale: f32,
 }
 
 impl SdlHost {
@@ -533,6 +550,7 @@ impl SdlHost {
             physical_width: options.width as i32,
             physical_height: options.height as i32,
             scale: options.scale.max(1),
+            ui_scale: 1.0,
         })
     }
 }
@@ -545,7 +563,19 @@ impl Drop for SdlHost {
 
 impl NativeHost for SdlHost {
     fn logical_size(&self) -> (i32, i32) {
-        logical_size(self.physical_width, self.physical_height, self.scale)
+        logical_size(
+            self.physical_width,
+            self.physical_height,
+            self.scale as f32 * self.ui_scale,
+        )
+    }
+
+    fn set_ui_scale(&mut self, scale: f32) {
+        self.ui_scale = if scale.is_finite() && scale > 0.0 {
+            scale.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
     }
 
     fn poll_events(&mut self, events: &mut Vec<NativeEvent>) -> Result<(), String> {
@@ -566,7 +596,7 @@ impl NativeHost for SdlHost {
                             let (next_width, next_height) = logical_size(
                                 self.physical_width,
                                 self.physical_height,
-                                self.scale,
+                                self.scale as f32 * self.ui_scale,
                             );
                             width = next_width;
                             height = next_height;
@@ -661,7 +691,7 @@ impl NativeHost for SdlHost {
     ) {
         let mut canvas = SdlCanvas {
             renderer: unsafe { &mut *self.context.renderer },
-            scale: self.scale as i32,
+            scale: self.scale as f32 * self.ui_scale,
             glyphs: &mut self.glyphs,
         };
         unsafe {
@@ -699,9 +729,10 @@ mod tests {
 
     #[test]
     fn scales_and_maps_sdl_input() {
-        assert_eq!(logical_size(720, 1280, 3), (240, 426));
-        assert_eq!(logical_size(480, 800, 1), (480, 800));
-        assert_eq!(logical_size(0, 0, 0), (1, 1));
+        assert_eq!(logical_size(720, 1280, 3.0), (240, 426));
+        assert_eq!(logical_size(480, 800, 1.0), (480, 800));
+        assert_eq!(logical_size(720, 1280, 4.5), (160, 284));
+        assert_eq!(logical_size(0, 0, 0.0), (1, 1));
         assert_eq!(map_scancode(SDL_SCANCODE_RETURN), Some(NativeKey::Return));
         assert_eq!(map_scancode(SDL_SCANCODE_DOWN), Some(NativeKey::Down));
         assert_eq!(map_scancode(SDL_SCANCODE_D), Some(NativeKey::Character('d')));

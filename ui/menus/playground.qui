@@ -6,6 +6,7 @@ menu playground
   slider master_volume "Sound volume" min=0 max=100 step=10 value=30
   choice vibro_strength "Vibration strength" options="Weak,Normal,Strong" value=1
   choice fps_limit "FPS limit" options="5,15,30,60,120,Not limited" value=2
+  slider ui_scale "UI scale (%)" min=50 max=200 step=10 value=100
   slider brightness "Brightness" min=10 max=100 step=5 value=80
   progress battery "Battery" min=0 max=100 value=78 unit="%"
   time alarm "Alarm" value="07:30"

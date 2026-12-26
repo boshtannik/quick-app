@@ -264,7 +264,9 @@ menu main
 - The monochrome palette switches between black-on-white and white-on-black
   through the shared `inverted` theme state.
 - Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited, default 30)
-  wired to the backend frame limiter.
+  wired to the backend frame limiter, and a UI scale slider (50–200%, default
+  100) stored in `AppCore`. The native SDL2 renderer and HTML client apply it;
+  the fixed-grid ANSI/TUI client ignores it.
 - `$version` in any `.qui` string is replaced at build time with the app
   version (used by the About screen).
 - Sounds and vibration are configured through `AppCore` settings and applied

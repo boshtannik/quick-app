@@ -28,10 +28,18 @@ pub enum ClientAction {
     TextEdit { id: String, text: String },
 }
 
+fn default_ui_scale() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UiState {
     pub active_menu: String,
     pub inverted: bool,
+    /// Replicated UI scale multiplier (1.0 = 100%). Frontends that support
+    /// scaled layouts apply it; others may ignore it.
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f64,
     pub can_go_back: bool,
     pub show_back_dot: bool,
     pub editing_id: Option<String>,

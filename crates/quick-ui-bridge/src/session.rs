@@ -25,6 +25,7 @@ const PICKER_ACCEL_32_AT: u32 = 15;
 const MIN_YEAR: i32 = 1900;
 const MAX_YEAR: i32 = 2100;
 const SOUND_PERCENT_MAX: f64 = 100.0;
+const UI_SCALE_PERCENT_MAX: f64 = 100.0;
 
 #[derive(Debug, Clone)]
 enum Value {
@@ -81,6 +82,7 @@ enum CoreSetting {
     SoundVolume(f64),
     MaxFps(Option<u32>),
     VibrationStrength(VibrationStrength),
+    UiScale(f64),
 }
 
 #[derive(Debug, Clone)]
@@ -193,6 +195,7 @@ impl Session {
         UiState {
             active_menu: self.active_menu.clone(),
             inverted: self.core.inverted(),
+            ui_scale: self.core.ui_scale(),
             can_go_back,
             show_back_dot: can_go_back || overlay.is_some(),
             editing_id: self.editing_id.clone(),
@@ -286,6 +289,17 @@ impl Session {
                             (*value / SOUND_PERCENT_MAX).clamp(0.0, 1.0),
                         ));
                     }
+                    (ItemKind::Slider { .. }, Value::Slider(value))
+                        if item.id == "ui_scale" =>
+                    {
+                        updates.push(CoreSetting::UiScale(
+                            (*value / UI_SCALE_PERCENT_MAX)
+                                .clamp(
+                                    quick_app_core::MIN_UI_SCALE,
+                                    quick_app_core::MAX_UI_SCALE,
+                                ),
+                        ));
+                    }
                     (ItemKind::Choice { options, .. }, Value::Choice(index)) => {
                         let label = options
                             .get(usize::try_from(*index).unwrap_or(usize::MAX))
@@ -331,6 +345,9 @@ impl Session {
                 CoreSetting::VibrationStrength(value) => {
                     self.core.set_vibration_strength(value);
                 }
+                CoreSetting::UiScale(value) => {
+                    self.core.set_ui_scale(value);
+                }
             }
         }
     }
@@ -342,6 +359,7 @@ impl Session {
         let sound_volume = self.core.sound_volume() * SOUND_PERCENT_MAX;
         let max_fps = self.core.max_fps();
         let vibration_strength = self.core.vibration_strength();
+        let ui_scale = self.core.ui_scale() * UI_SCALE_PERCENT_MAX;
 
         for menu in &self.program.menus {
             for item in &menu.items {
@@ -368,6 +386,11 @@ impl Session {
                     ItemKind::Slider { .. } if item.id == "master_volume" => {
                         if let Some(Value::Slider(value)) = self.values.get_mut(&item.id) {
                             *value = sound_volume;
+                        }
+                    }
+                    ItemKind::Slider { .. } if item.id == "ui_scale" => {
+                        if let Some(Value::Slider(value)) = self.values.get_mut(&item.id) {
+                            *value = ui_scale;
                         }
                     }
                     ItemKind::Choice { options, .. }
@@ -1183,6 +1206,7 @@ menu playground
   date birthday \"Birthday\" value=\"1990-06-15\"
   color accent \"Accent color\" value=\"#3a7bd5\"
   action back \"Done\"
+  slider ui_scale \"UI scale\" min=50 max=200 step=10 value=100
 ";
 
     fn test_session() -> Session {
@@ -1540,6 +1564,7 @@ menu playground
         remote.set_sound_volume(0.75);
         remote.set_max_fps(Some(60));
         remote.set_vibration_strength(VibrationStrength::Weak);
+        remote.set_ui_scale(1.5);
         assert!(session.merge_core(&remote));
         assert!(!session.merge_core(&remote));
 
@@ -1547,6 +1572,8 @@ menu playground
         assert!(state.inverted);
         assert_eq!(toggle_state(&state, "invert"), None);
         assert_eq!(slider_value(&state, "master_volume"), Some(75.0));
+        assert_eq!(state.ui_scale, 1.5);
+        assert_eq!(slider_value(&state, "ui_scale"), Some(150.0));
         assert!(state.items.iter().any(|item| matches!(
             item,
             ItemState::Choice {
@@ -1576,4 +1603,28 @@ menu playground
         assert_eq!(session.core().sound_volume(), 0.75);
         assert!(select_by(&mut session, 1).sound.is_none());
     }
+    #[test]
+    fn ui_scale_slider_updates_core_and_state() {
+        let path = std::env::temp_dir().join(format!(
+            "quick-ui-ui-scale-test-{}.qui",
+            std::process::id()
+        ));
+        fs::write(
+            &path,
+            "root main\nmenu main\n  slider ui_scale \"UI scale\" min=50 max=200 step=10 value=100\n",
+        )
+        .unwrap();
+        let program = compile_file_with_version(&path, "0.5.0").unwrap();
+        let _ = fs::remove_file(path);
+        let mut session = Session::new(program);
+        assert_eq!(session.core().ui_scale(), 1.0);
+        assert_eq!(session.state().ui_scale, 1.0);
+        good(&mut session); // Open slider overlay.
+        let changed = select_by(&mut session, -1); // 100 -> 110
+        assert_eq!(slider_value(&changed.state, "ui_scale"), Some(110.0));
+        assert_eq!(session.core().ui_scale(), 1.1);
+        assert_eq!(changed.state.ui_scale, 1.1);
+        assert!((session.core_snapshot().ui_scale() - 1.1).abs() < f64::EPSILON);
+    }
+
 }

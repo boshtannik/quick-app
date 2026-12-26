@@ -12,6 +12,12 @@ use serde::{Deserialize, Serialize};
 
 /// Default sound volume matching the native backend preset.
 pub const DEFAULT_SOUND_VOLUME: f64 = 0.30;
+/// Default UI scale multiplier (100%).
+pub const DEFAULT_UI_SCALE: f64 = 1.0;
+/// Lowest supported UI scale multiplier (50%).
+pub const MIN_UI_SCALE: f64 = 0.5;
+/// Highest supported UI scale multiplier (200%).
+pub const MAX_UI_SCALE: f64 = 2.0;
 /// Default software frame cap matching the native backend preset.
 pub const DEFAULT_MAX_FPS: u32 = 30;
 
@@ -141,6 +147,15 @@ pub struct AppCore {
     sound_volume: Versioned<f64>,
     max_fps: Versioned<Option<u32>>,
     vibration_strength: Versioned<VibrationStrength>,
+    #[serde(default = "default_ui_scale")]
+    ui_scale: Versioned<f64>,
+}
+
+fn default_ui_scale() -> Versioned<f64> {
+    Versioned {
+        value: DEFAULT_UI_SCALE,
+        stamp: Stamp::default(),
+    }
 }
 
 impl Default for AppCore {
@@ -173,6 +188,7 @@ impl AppCore {
                 stamp: Stamp::default(),
             },
             vibration_strength: Versioned::default(),
+            ui_scale: default_ui_scale(),
         }
     }
 
@@ -208,6 +224,10 @@ impl AppCore {
         self.vibration_strength.value
     }
 
+    pub fn ui_scale(&self) -> f64 {
+        self.ui_scale.value
+    }
+
     pub fn set_inverted(&mut self, value: bool) -> bool {
         Self::update(&self.node_id, &mut self.clock, &mut self.inverted, value)
     }
@@ -241,6 +261,11 @@ impl AppCore {
             &mut self.vibration_strength,
             value,
         )
+    }
+
+    pub fn set_ui_scale(&mut self, value: f64) -> bool {
+        let value = value.clamp(MIN_UI_SCALE, MAX_UI_SCALE);
+        Self::update(&self.node_id, &mut self.clock, &mut self.ui_scale, value)
     }
 
     fn update<T: PartialEq>(
@@ -284,6 +309,7 @@ impl AppCore {
         changed |= Self::merge_field(&mut self.sound_volume, &remote.sound_volume);
         changed |= Self::merge_field(&mut self.max_fps, &remote.max_fps);
         changed |= Self::merge_field(&mut self.vibration_strength, &remote.vibration_strength);
+        changed |= Self::merge_field(&mut self.ui_scale, &remote.ui_scale);
         changed
     }
 }
@@ -315,6 +341,7 @@ mod tests {
         assert!(b.set_sound_enabled(false));
         assert!(b.set_max_fps(Some(60)));
         assert!(b.set_vibration_strength(VibrationStrength::Weak));
+        assert!(a.set_ui_scale(1.5));
 
         assert!(a.merge(&b));
         assert!(b.merge(&a));
@@ -327,7 +354,19 @@ mod tests {
             assert_eq!(state.sound_volume(), 0.8);
             assert_eq!(state.max_fps(), Some(60));
             assert_eq!(state.vibration_strength(), VibrationStrength::Weak);
+            assert_eq!(state.ui_scale(), 1.5);
         }
+    }
+
+    #[test]
+    fn ui_scale_is_clamped_and_round_trips() {
+        let mut core = AppCore::new("local");
+        assert_eq!(core.ui_scale(), DEFAULT_UI_SCALE);
+        assert!(core.set_ui_scale(9.0));
+        assert_eq!(core.ui_scale(), MAX_UI_SCALE);
+        assert!(core.set_ui_scale(0.1));
+        assert_eq!(core.ui_scale(), MIN_UI_SCALE);
+        assert!(!core.set_ui_scale(MIN_UI_SCALE));
     }
 
     #[test]

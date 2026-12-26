@@ -85,6 +85,10 @@ pub trait NativeHost {
         height: i32,
     );
 
+    /// Apply a UI scale multiplier when this backend supports scaled layouts.
+    /// The default implementation ignores it (for text-only/fixed-grid hosts).
+    fn set_ui_scale(&mut self, _scale: f32) {}
+
     /// Wait for a frame interval.
     fn sleep(&mut self, duration: Duration);
 }
@@ -408,6 +412,8 @@ fn map_navigation_key(key: NativeKey) -> Option<ClientAction> {
 
 /// Run the shared native app loop against any [`NativeHost`].
 pub fn run_with_host(mut session: Session, mut host: Box<dyn NativeHost>) -> Result<(), String> {
+    let mut ui_scale = session.core().ui_scale() as f32;
+    host.set_ui_scale(ui_scale);
     let (mut width, mut height) = host.logical_size();
     let mut swipe = Swipe::default();
     let mut dirty = true;
@@ -567,6 +573,16 @@ pub fn run_with_host(mut session: Session, mut host: Box<dyn NativeHost>) -> Res
             }
         }
 
+        let requested_scale = session.core().ui_scale() as f32;
+        if (requested_scale - ui_scale).abs() > f32::EPSILON {
+            ui_scale = requested_scale;
+            host.set_ui_scale(ui_scale);
+            let (next_width, next_height) = host.logical_size();
+            width = next_width.max(1);
+            height = next_height.max(1);
+            dirty = true;
+        }
+
         update_ime(&editor, &mut bridge, &mut ime_active, &mut ime_dirty);
 
         if dirty && !quit {
@@ -674,22 +690,29 @@ mod tests {
 
     struct MockHost {
         frames: Rc<RefCell<Vec<UiState>>>,
+        scales: Rc<RefCell<Vec<f32>>>,
+        batches: Vec<Vec<NativeEvent>>,
         polls: usize,
+        width: i32,
+        height: i32,
     }
 
     impl NativeHost for MockHost {
         fn logical_size(&self) -> (i32, i32) {
-            (240, 426)
+            (self.width, self.height)
         }
 
         fn poll_events(&mut self, events: &mut Vec<NativeEvent>) -> Result<(), String> {
-            self.polls += 1;
-            match self.polls {
-                1 => events.push(NativeEvent::Key(NativeKey::Return)),
-                2 => events.push(NativeEvent::Quit),
-                _ => {}
+            if let Some(batch) = self.batches.get(self.polls) {
+                events.extend(batch.iter().cloned());
             }
+            self.polls += 1;
             Ok(())
+        }
+
+        fn set_ui_scale(&mut self, scale: f32) {
+            self.scales.borrow_mut().push(scale);
+            self.width = (240.0 / scale).round().max(1.0) as i32;
         }
 
         fn draw_frame(
@@ -705,30 +728,72 @@ mod tests {
         fn sleep(&mut self, _duration: Duration) {}
     }
 
-    #[test]
-    fn runs_against_a_non_sdl_host() {
+    fn mock_host(
+        batches: Vec<Vec<NativeEvent>>,
+    ) -> (MockHost, Rc<RefCell<Vec<UiState>>>, Rc<RefCell<Vec<f32>>>) {
+        let frames = Rc::new(RefCell::new(Vec::new()));
+        let scales = Rc::new(RefCell::new(Vec::new()));
+        (
+            MockHost {
+                frames: Rc::clone(&frames),
+                scales: Rc::clone(&scales),
+                batches,
+                polls: 0,
+                width: 240,
+                height: 426,
+            },
+            frames,
+            scales,
+        )
+    }
+
+    fn compile_temp(name: &str, source: &str) -> quick_ui_compiler::Program {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "quick-ui-native-test-{}-{id}.qui",
+            "quick-ui-native-{name}-{}-{id}.qui",
             std::process::id()
         ));
-        fs::write(
-            &path,
-            "root main\nmenu main\n  toggle invert \"Invert colors\" value=false\n",
-        )
-        .unwrap();
+        fs::write(&path, source).unwrap();
         let program = quick_ui_compiler::compile_file_with_version(&path, "0.5.0").unwrap();
         let _ = fs::remove_file(path);
+        program
+    }
 
-        let frames = Rc::new(RefCell::new(Vec::new()));
-        let host = Box::new(MockHost {
-            frames: Rc::clone(&frames),
-            polls: 0,
-        });
-        run_with_host(Session::new(program), host).unwrap();
+    #[test]
+    fn runs_against_a_non_sdl_host() {
+        let program = compile_temp(
+            "toggle",
+            "root main\nmenu main\n  toggle invert \"Invert colors\" value=false\n",
+        );
+        let (host, frames, scales) = mock_host(vec![
+            vec![NativeEvent::Key(NativeKey::Return)],
+            vec![NativeEvent::Quit],
+        ]);
+        run_with_host(Session::new(program), Box::new(host)).unwrap();
         let frames = frames.borrow();
         assert_eq!(frames.len(), 1);
         assert!(frames[0].inverted);
+        assert_eq!(&*scales.borrow(), &[1.0]);
+    }
+
+    #[test]
+    fn propagates_ui_scale_changes_to_host() {
+        let program = compile_temp(
+            "scale",
+            "root main\nmenu main\n  slider ui_scale \"UI scale\" min=50 max=200 step=10 value=100\n",
+        );
+        let (host, frames, scales) = mock_host(vec![
+            vec![NativeEvent::Key(NativeKey::Return)],
+            vec![NativeEvent::Key(NativeKey::Up)],
+            vec![NativeEvent::Quit],
+        ]);
+        run_with_host(Session::new(program), Box::new(host)).unwrap();
+        let scales = scales.borrow();
+        assert_eq!(&*scales, &[1.0, 1.1]);
+        let frames = frames.borrow();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].ui_scale, 1.0);
+        assert_eq!(frames[1].ui_scale, 1.1);
     }
 }

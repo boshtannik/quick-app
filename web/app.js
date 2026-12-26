@@ -39,6 +39,15 @@ function ratio(value, minimum, maximum) {
   return Math.max(0, Math.min(1, (value - minimum) / (maximum - minimum)));
 }
 
+function uiScale() {
+  const scale = state && Number.isFinite(state.ui_scale) ? state.ui_scale : 1;
+  return scale > 0 ? scale : 1;
+}
+
+function swipeStep() {
+  return SWIPE_STEP * uiScale();
+}
+
 function renderBarRow(item) {
   const node = el("div", "bar-head");
   node.append(el("span", "bar-label", item.label));
@@ -312,6 +321,7 @@ function focusEditor() {
 function render() {
   if (!state) return;
   document.documentElement.dataset.inverted = state.inverted ? "true" : "false";
+  document.documentElement.style.setProperty("--ui-scale", String(uiScale()));
   root.textContent = "";
   if (state.quit) {
     root.append(
@@ -471,14 +481,15 @@ root.addEventListener("pointermove", (event) => {
   if (!swipe.tracking || event.pointerId !== swipe.pointerId) return;
   const dx = event.clientX - swipe.startX;
   const dy = event.clientY - swipe.startY;
+  const step = swipeStep();
   if (!swipe.horizontal && !swipe.vertical) {
-    if (Math.abs(dx) >= SWIPE_STEP || Math.abs(dy) >= SWIPE_STEP) {
+    if (Math.abs(dx) >= step || Math.abs(dy) >= step) {
       if (Math.abs(dx) >= Math.abs(dy)) swipe.horizontal = true;
       else swipe.vertical = true;
     }
   }
   if (swipe.vertical) {
-    const magnitude = Math.floor(Math.abs(dy) / SWIPE_STEP);
+    const magnitude = Math.floor(Math.abs(dy) / step);
     const signedSteps = dy >= 0 ? magnitude : -magnitude;
     if (signedSteps !== swipe.lastSteps) {
       const delta = signedSteps - swipe.lastSteps;
@@ -494,7 +505,7 @@ function finishSwipe(event, cancelled) {
   if (cancelled) return;
   if (swipe.horizontal) {
     const dx = event.clientX - swipe.startX;
-    if (Math.abs(dx) >= SWIPE_STEP) {
+    if (Math.abs(dx) >= swipeStep()) {
       send({ action: dx > 0 ? "good" : "bad" });
     }
   }

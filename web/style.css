@@ -41,7 +41,12 @@ body {
 
 .ui-root {
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
+  width: calc(100% / var(--ui-scale, 1));
+  height: calc(100% / var(--ui-scale, 1));
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: top left;
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);

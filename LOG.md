@@ -705,3 +705,16 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Preserved `run_native`/`run_with_session` wrappers for the template binary;
   added a mock-host test proving the loop works without SDL2 and documented
   how a Wayland/framebuffer/mobile host can replace SDL2.
+
+## 2026-12-26 — example UI scale slider
+
+- Added `slider ui_scale "UI scale (%)" min=50 max=200 step=10 value=100` to
+  the Playground example and an `ui_scale` (0.5..2.0) replicated field to
+  `AppCore`; `Session` maps it to/from the slider and includes it in `UiState`.
+- Applied dynamically in the SDL2 host via `NativeHost::set_ui_scale`:
+  effective logical size and canvas scale update immediately, glyph textures
+  use linear scaling from the build-time atlas. `NativeHost` defaults to
+  ignoring scale so fixed-grid/future backends can opt out.
+- Applied in the HTML client with a CSS transform and scaled swipe threshold;
+  the ANSI/TUI client deliberately ignores it.
+- Added AppCore, Session, renderer mock-host and SDL logical-size tests.
