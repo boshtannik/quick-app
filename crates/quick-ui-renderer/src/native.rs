@@ -124,9 +124,12 @@ fn sync_platform(session: &Session) {
 
 /// Swipe recognition over normalized pointer coordinates.
 ///
-/// The logical surface size is captured on pointer-down so a UI-scale change
-/// during an active gesture cannot move the coordinate origin or change the
-/// step threshold mid-swipe. Subsequent gestures use the new scale.
+/// The logical surface size and UI scale are captured on pointer-down and
+/// multiplied to recover scale-independent base units: normalized movement is
+/// divided by the logical scale and then multiplied by the same scale, leaving
+/// a fixed physical/density-independent swipe threshold. A UI-scale change
+/// during an active gesture can neither jump coordinates nor change intensity;
+/// subsequent gestures use the new logical size.
 #[derive(Default)]
 struct Swipe {
     tracking: bool,
@@ -140,14 +143,19 @@ struct Swipe {
 }
 
 impl Swipe {
-    fn down(&mut self, x: f32, y: f32, width: i32, height: i32) {
+    fn down(&mut self, x: f32, y: f32, width: i32, height: i32, ui_scale: f32) {
+        let ui_scale = if ui_scale.is_finite() && ui_scale > 0.0 {
+            ui_scale
+        } else {
+            1.0
+        };
         self.tracking = true;
         self.horizontal = false;
         self.vertical = false;
         self.start_x = x;
         self.start_y = y;
-        self.width = width.max(1) as f32;
-        self.height = height.max(1) as f32;
+        self.width = width.max(1) as f32 * ui_scale;
+        self.height = height.max(1) as f32 * ui_scale;
         self.last_steps = 0;
     }
 
@@ -505,7 +513,7 @@ pub fn run_with_host(mut session: Session, mut host: Box<dyn NativeHost>) -> Res
                         }
                     }
                 }
-                NativeEvent::PointerDown { x, y } => swipe.down(x, y, width, height),
+                NativeEvent::PointerDown { x, y } => swipe.down(x, y, width, height, ui_scale),
                 NativeEvent::PointerMove { x, y } => {
                     if swipe.tracking {
                         swipe.movement(x, y, &mut actions);
@@ -681,20 +689,38 @@ mod tests {
         let mut swipe = Swipe::default();
         let mut actions = Vec::new();
         // Normalized coordinates over a 100x100 logical surface: dy=72 => 3 steps.
-        swipe.down(0.0, 0.0, 100, 100);
+        swipe.down(0.0, 0.0, 100, 100, 1.0);
         swipe.movement(0.0, 0.72, &mut actions);
         swipe.up(0.0, 0.72, &mut actions);
         assert_eq!(actions, vec![ClientAction::SelectBy { delta: 3 }]);
         actions.clear();
-        swipe.down(0.0, 0.0, 100, 100);
+        swipe.down(0.0, 0.0, 100, 100, 1.0);
         swipe.movement(0.72, 0.0, &mut actions);
         swipe.up(0.72, 0.0, &mut actions);
         assert_eq!(actions, vec![ClientAction::Good]);
         actions.clear();
-        swipe.down(0.72, 0.0, 100, 100);
+        swipe.down(0.72, 0.0, 100, 100, 1.0);
         swipe.movement(0.0, 0.0, &mut actions);
         swipe.up(0.0, 0.0, &mut actions);
         assert_eq!(actions, vec![ClientAction::Bad]);
+    }
+
+    #[test]
+    fn swipe_threshold_is_independent_of_ui_scale() {
+        // Same normalized movement over the same physical window (logical
+        // surface = physical / (device_scale * ui_scale)) must yield one step
+        // at every UI scale.
+        for (width, height, ui_scale) in [(240, 426, 1.0), (120, 213, 2.0), (480, 853, 0.5)] {
+            let mut swipe = Swipe::default();
+            let mut actions = Vec::new();
+            swipe.down(0.5, 0.5, width, height, ui_scale);
+            swipe.movement(0.5, 0.5 + 30.0 / 426.0, &mut actions);
+            assert_eq!(
+                actions,
+                vec![ClientAction::SelectBy { delta: 1 }],
+                "scale {ui_scale} should keep the same swipe intensity"
+            );
+        }
     }
 
     #[test]
@@ -703,7 +729,7 @@ mod tests {
         let mut actions = Vec::new();
         // Start at 100% UI scale (logical 240x426). A normalized 24/426 move
         // is one logical step.
-        swipe.down(0.5, 0.5, 240, 426);
+        swipe.down(0.5, 0.5, 240, 426, 1.0);
         swipe.movement(0.5, 0.5 + 24.5 / 426.0, &mut actions);
         assert_eq!(actions, vec![ClientAction::SelectBy { delta: 1 }]);
         let before = actions.len();

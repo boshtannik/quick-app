@@ -734,3 +734,15 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Updated SDL2 host to emit normalized mouse/touch coordinates, updated the
   HTML client to freeze its swipe threshold per gesture, and added a regression
   test for scale changes mid-swipe.
+
+## 2026-12-26 — scale-independent swipe intensity
+
+- Corrected UI-scale gesture compensation: `Swipe` now captures both logical
+  surface size and UI scale on pointer-down and multiplies them, cancelling the
+  layout scale so the physical normalized threshold stays constant (24 base
+  units * device scale). Previously the threshold scaled with UI scale, making
+  smaller UI produce more events per physical swipe and larger UI fewer.
+- Web client likewise keeps a constant `SWIPE_STEP` in screen pixels instead of
+  multiplying it by `ui_scale`.
+- Added a regression test verifying identical normalized gestures produce one
+  step at 50%, 100% and 200% UI scale.

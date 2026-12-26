@@ -84,8 +84,9 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
 - [x] Input/textarea style parameter: `style=underlined` (default, line under
   text, no box border), `style=bordered`, or `style=none` (no border/line).
 - [x] Example Playground UI scale slider (50–200%, default 100), stored in
-  replicated `AppCore`. Native SDL2 and HTML clients apply it (including glyph
-  and swipe scaling); TUI ignores it; mesh snapshots propagate it.
+  replicated `AppCore`. Native SDL2 and HTML clients apply it (glyph/layout
+  scaling while swipe intensity stays constant in physical distance); TUI
+  ignores it; mesh snapshots propagate it.
 
 ## Gestures and input
 

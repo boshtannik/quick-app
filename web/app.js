@@ -45,10 +45,6 @@ function uiScale() {
   return scale > 0 ? scale : 1;
 }
 
-function swipeStep() {
-  return SWIPE_STEP * uiScale();
-}
-
 function renderBarRow(item) {
   const node = el("div", "bar-head");
   node.append(el("span", "bar-label", item.label));
@@ -470,9 +466,9 @@ root.addEventListener("pointerdown", (event) => {
     horizontal: false,
     vertical: false,
     lastSteps: 0,
-    // Freeze the physical step threshold for this gesture so changing UI
-    // scale mid-swipe cannot alter swipe intensity.
-    step: swipeStep(),
+    // UI scale transforms layout/rendering only; swipe distance remains
+    // constant in screen pixels for consistent interaction speed.
+    step: SWIPE_STEP,
   };
   try {
     root.setPointerCapture(event.pointerId);
