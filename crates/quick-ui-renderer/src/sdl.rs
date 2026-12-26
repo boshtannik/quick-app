@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::time::Duration;
 
-use ab_glyph::{Font, ScaleFont};
 use quick_app_core::VibrationStrength as CoreVibrationStrength;
 use quick_ui_bridge::{ClientAction, ItemState, Session, SoundName, UiState};
 use quick_ui_compiler::Program;
@@ -381,7 +380,7 @@ struct CachedGlyph {
 
 struct GlyphCache {
     renderer: *mut SdlRenderer,
-    glyphs: HashMap<(char, u16), Option<CachedGlyph>>,
+    glyphs: HashMap<(char, i32), Option<CachedGlyph>>,
 }
 
 impl GlyphCache {
@@ -392,19 +391,22 @@ impl GlyphCache {
         }
     }
 
-    fn get(&mut self, character: char, px_size: u16) -> Option<&CachedGlyph> {
-        let key = (character, px_size);
+    fn get(&mut self, character: char, scale: i32) -> Option<&CachedGlyph> {
+        let key = (character, scale);
         if !self.glyphs.contains_key(&key) {
-            let glyph = self.create(character, px_size);
+            let glyph = self.create(character, scale);
             self.glyphs.insert(key, glyph);
         }
         self.glyphs.get(&key).and_then(Option::as_ref)
     }
 
-    fn create(&self, character: char, px_size: u16) -> Option<CachedGlyph> {
-        let raster = font::rasterize(character, f32::from(px_size))?;
-        let mut pixels = Vec::with_capacity((raster.width * raster.height * 4) as usize);
-        for coverage in &raster.coverage {
+    fn create(&self, character: char, scale: i32) -> Option<CachedGlyph> {
+        let glyph = font::glyph(character, scale)?;
+        if glyph.width <= 0 || glyph.height <= 0 || glyph.coverage.is_empty() {
+            return None;
+        }
+        let mut pixels = Vec::with_capacity(glyph.coverage.len() * 4);
+        for coverage in glyph.coverage {
             pixels.extend_from_slice(&[255, 255, 255, *coverage]);
         }
         unsafe {
@@ -412,8 +414,8 @@ impl GlyphCache {
                 self.renderer,
                 SDL_PIXELFORMAT_RGBA32,
                 SDL_TEXTUREACCESS_STATIC,
-                raster.width,
-                raster.height,
+                glyph.width,
+                glyph.height,
             );
             if texture.is_null() {
                 return None;
@@ -423,14 +425,14 @@ impl GlyphCache {
                 texture,
                 std::ptr::null(),
                 pixels.as_ptr().cast(),
-                raster.width * 4,
+                glyph.width * 4,
             );
             Some(CachedGlyph {
                 texture,
-                offset_x: raster.offset_x,
-                offset_y: raster.offset_y,
-                width: raster.width,
-                height: raster.height,
+                offset_x: glyph.offset_x,
+                offset_y: glyph.offset_y,
+                width: glyph.width,
+                height: glyph.height,
             })
         }
     }
@@ -489,40 +491,36 @@ impl Canvas for SdlCanvas<'_> {
             return;
         }
         let physical_scale = self.scale.max(1) as f32;
+        let atlas_scale = font::device_scale().max(1) as f32;
+        let glyph_scale = physical_scale / atlas_scale;
         let width = font::text_width(text, scale);
         let start_x = match align {
             TextAlign::Left => x,
             TextAlign::Center => x - width / 2,
             TextAlign::Right => x - width,
         };
-        let px_size = (font::pixel_size(scale) * physical_scale)
-            .round()
-            .clamp(1.0, 512.0) as u16;
-        let px_size_f = f32::from(px_size);
-        let scaled = font::font().as_scaled(px_size_f);
-        let baseline_y = y as f32 * physical_scale + scaled.ascent();
+        let baseline_y =
+            y as f32 * physical_scale + font::ascent_physical(scale) * glyph_scale;
         let mut pen_x = start_x as f32 * physical_scale;
-        let mut previous = None;
         for character in text.chars() {
-            let id = scaled.glyph_id(character);
-            if let Some(previous) = previous {
-                pen_x += scaled.kern(previous, id);
-            }
-            let advance = scaled.h_advance(id);
             if character == '\n' {
                 pen_x = start_x as f32 * physical_scale;
-                previous = None;
                 continue;
             }
-            if !character.is_whitespace() && character != '\r' {
-                if let Some(glyph) = self.glyphs.get(character, px_size) {
+            let Some(info) = font::glyph(character, scale) else {
+                continue;
+            };
+            if !character.is_whitespace() && character != '\r' && !info.coverage.is_empty() {
+                if let Some(glyph) = self.glyphs.get(character, scale) {
                     unsafe {
                         SDL_SetTextureColorMod(glyph.texture, color.r, color.g, color.b);
                         let dest = SdlRect {
-                            x: pen_x.round() as i32 + glyph.offset_x,
-                            y: baseline_y.round() as i32 + glyph.offset_y,
-                            w: glyph.width,
-                            h: glyph.height,
+                            x: pen_x.round() as i32
+                                + (glyph.offset_x as f32 * glyph_scale).round() as i32,
+                            y: baseline_y.round() as i32
+                                + (glyph.offset_y as f32 * glyph_scale).round() as i32,
+                            w: (glyph.width as f32 * glyph_scale).round().max(1.0) as i32,
+                            h: (glyph.height as f32 * glyph_scale).round().max(1.0) as i32,
                         };
                         SDL_RenderCopy(
                             self.renderer,
@@ -533,8 +531,7 @@ impl Canvas for SdlCanvas<'_> {
                     }
                 }
             }
-            pen_x += advance;
-            previous = Some(id);
+            pen_x += info.advance_logical * physical_scale;
         }
     }
 }

@@ -324,10 +324,13 @@ under `ui/screens/parts/`, then run `./do dev`.
 - `crates/quick-ui-mesh` — `./do mesh` launcher: HTML frontend plus peer
   `/api/mesh/state` snapshot synchronization.
 - `crates/quick-ui-renderer` — SDL2-native renderer used by `./do dev` and the
-  RPM: window/events, embedded antialiased DejaVu Sans Condensed text rendered
-  with pure-Rust `ab_glyph`, direct drawing of the shared `UiState`, text
-  editing/IME integration and touch/keyboard swipes.
-- `assets/fonts/` — embedded DejaVu Sans Condensed font and its license file.
+  RPM: window/events, build-time generated antialiased DejaVu Sans Condensed
+  atlas, direct drawing of the shared `UiState`, text editing/IME integration
+  and touch/keyboard swipes. The separate `crates/quick-ui-renderer/build.rs`
+  rasterizes the font via a build-only `ab_glyph` dependency and caches it in
+  `OUT_DIR` by content hash.
+- `assets/fonts/` — bundled DejaVu Sans Condensed font, license, and font
+  generator notes.
 - `web/` — framework-free HTML/CSS/JS frontend matching the monochrome Quick UI
   look and input model.
 - `src/main.rs` — app entry point; `src/platform.rs` locates UI data and picks
@@ -347,5 +350,5 @@ choice. Pick the one that best fits your application.
 
 Bundled third-party assets and dependencies keep their own licenses: the
 DejaVu Sans Condensed font under the Bitstream Vera license
-(`assets/fonts/LICENSE-DejaVu.txt`), and the pure-Rust `ab_glyph` font
-rasterizer under its upstream license.
+(`assets/fonts/LICENSE-DejaVu.txt`), and the build-time `ab_glyph` font
+rasterizer under its upstream license (not linked into the runtime app).

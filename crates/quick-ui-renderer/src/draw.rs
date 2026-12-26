@@ -722,9 +722,13 @@ fn draw_overlay(
             } else {
                 0.0
             };
-            let track = Rect::new(m.padding * 2, height / 2 + 40, width - m.padding * 4, 8);
-            canvas.stroke_rect(track, 2, fg);
-            canvas.fill_rect(Rect::new(track.x, track.y, (track.w as f64 * ratio) as i32, track.h), fg);
+            let track = Rect::new(m.padding * 2, height / 2 + 40, width - m.padding * 4, 6);
+            let muted = Color::rgba(fg.r, fg.g, fg.b, 96);
+            canvas.fill_rect(track, muted);
+            canvas.fill_rect(
+                Rect::new(track.x, track.y, (track.w as f64 * ratio) as i32, track.h),
+                fg,
+            );
         }
         OverlayState::Choice { label, options } => {
             draw_choice_options(canvas, label, options, width, m, bg, fg);
@@ -894,6 +898,49 @@ mod tests {
         let program = compile_file_with_version(&path, "0.5.0").unwrap();
         let _ = fs::remove_file(path);
         Session::new(program)
+    }
+
+    #[test]
+    fn active_slider_overlay_uses_muted_track_and_active_line() {
+        let overlay = OverlayState::Slider {
+            label: "Volume".to_string(),
+            value: 50.0,
+            minimum: 0.0,
+            maximum: 100.0,
+        };
+        let mut canvas = MockCanvas {
+            rects: Vec::new(),
+            texts: Vec::new(),
+        };
+        draw_overlay(
+            &mut canvas,
+            &overlay,
+            240,
+            426,
+            &Metrics::default(),
+            BLACK,
+            WHITE,
+        );
+        assert!(
+            canvas
+                .rects
+                .iter()
+                .any(|(rect, color)| rect.h == 6 && color.a == 96),
+            "missing muted slider track"
+        );
+        assert!(
+            canvas
+                .rects
+                .iter()
+                .any(|(rect, color)| rect.h == 6 && *color == WHITE),
+            "missing active slider line"
+        );
+        let border_like = canvas
+            .rects
+            .iter()
+            .filter(|(rect, color)| *color == WHITE && (rect.w == 2 || rect.h == 2))
+            .count();
+        assert_eq!(border_like, 0, "slider overlay must not be bordered");
     }
 
     #[test]

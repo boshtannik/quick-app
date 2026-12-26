@@ -7,8 +7,10 @@ publish = false
 description = "SDL2-native renderer for Quick App"
 
 [dependencies]
-ab_glyph = "0.2.33"
 quick-app-core = { path = "../quick-app-core" }
 quick-ui-bridge = { path = "../quick-ui-bridge" }
 quick-ui-platform = { path = "../quick-ui-platform" }
 quick-ui-compiler = { path = "../quick-ui-compiler" }
+
+[build-dependencies]
+ab_glyph = "0.2.33"

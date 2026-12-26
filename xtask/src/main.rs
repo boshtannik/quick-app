@@ -632,7 +632,7 @@ fn validate_app_id(id: &str) -> Result<(), String> {
 }
 
 fn copy_template_tree(src: &Path, dst: &Path) -> Result<(), String> {
-    const SKIP: &[&str] = &[".git", "target", ".target-xtask", "Cargo.lock"];
+    const SKIP: &[&str] = &[".git", "target", ".target-xtask"];
     fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
     let entries = fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))?;
     for entry in entries {

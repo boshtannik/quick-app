@@ -679,3 +679,19 @@ cursor-at-end, dots/navigation, and audio is still pending.
   logical scaling (no SDL logical-size upscaling of text).
 - Added font metrics/antialias tests and verified a host preview render with
   antialiased glyph coverage; removed the old `font_data.rs` bitmap table.
+
+## 2026-12-26 — build-time cached font atlas
+
+- Moved font rasterization to `crates/quick-ui-renderer/build.rs`: the bundled
+  DejaVu Sans Condensed TTF is converted at build time into an antialiased
+  alpha atlas for the target pixel scale (3x on aarch64/Sailfish, 1x on
+  desktop). The runtime renderer parses this compact atlas directly; `ab_glyph`
+  is now a build-dependency only and no font parser/system font library is
+  linked into the app.
+- Added content-hash caching in Cargo's `OUT_DIR` (`font_atlas.bin` +
+  `font_atlas.hash`), with `rerun-if-changed` for the font; touching the font
+  without changing bytes reuses the cached atlas.
+- Included `Cargo.lock` in `./do new` projects so scaffolded projects start
+  with pinned dependencies. Documented the bundled font/generator.
+- Restyled the focused active slider to use the same muted track plus active
+  line as normal slider rows instead of a bordered track.
