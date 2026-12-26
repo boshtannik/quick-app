@@ -4,10 +4,8 @@
 //! Slint's FemtoVG renderer draws directly to the GPU framebuffer. On aarch64,
 //! the Maliit bridge provides the Sailfish virtual keyboard.
 
-mod audio;
-mod feedback;
-pub use audio::{Sound, SoundConfig};
-pub use feedback::{VibrationConfig, VibrationStrength};
+pub use quick_ui_platform::{Sound, SoundConfig, VibrationConfig, VibrationStrength};
+use quick_ui_platform::{audio, feedback};
 mod ime;
 mod sdl;
 mod window;

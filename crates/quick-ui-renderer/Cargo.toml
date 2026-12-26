@@ -11,5 +11,7 @@ name = "quick-ui-sdl2"
 path = "src/bin/quick-ui-sdl2.rs"
 
 [dependencies]
+quick-app-core = { path = "../quick-app-core" }
 quick-ui-bridge = { path = "../quick-ui-bridge" }
+quick-ui-platform = { path = "../quick-ui-platform" }
 quick-ui-compiler = { path = "../quick-ui-compiler" }

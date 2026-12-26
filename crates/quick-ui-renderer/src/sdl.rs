@@ -3,11 +3,15 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::time::Duration;
 
-use quick_ui_bridge::{ClientAction, ItemState, Session, UiState};
+use quick_app_core::VibrationStrength as CoreVibrationStrength;
+use quick_ui_bridge::{ClientAction, ItemState, Session, SoundName, UiState};
 use quick_ui_compiler::Program;
+use quick_ui_platform::audio::{self, Sound};
+use quick_ui_platform::feedback::{self, VibrationStrength};
+use quick_ui_platform::ime::{ImeEvent, ImeInputType, ImeKey, ImeProperties, MaliitBridge};
 
 use crate::canvas::{Canvas, Color, Rect};
-use crate::draw::draw_ui;
+use crate::draw::{draw_ui_with_caret, Caret};
 
 type SdlWindow = c_void;
 type SdlRenderer = c_void;
@@ -47,10 +51,13 @@ const SDL_SCANCODE_W: i32 = 26;
 const SDL_SCANCODE_RETURN: i32 = 40;
 const SDL_SCANCODE_ESCAPE: i32 = 41;
 const SDL_SCANCODE_BACKSPACE: i32 = 42;
+const SDL_SCANCODE_DELETE: i32 = 76;
+const SDL_SCANCODE_END: i32 = 77;
 const SDL_SCANCODE_RIGHT: i32 = 79;
 const SDL_SCANCODE_LEFT: i32 = 80;
 const SDL_SCANCODE_DOWN: i32 = 81;
 const SDL_SCANCODE_UP: i32 = 82;
+const SDL_SCANCODE_HOME: i32 = 74;
 
 const SWIPE_STEP: f32 = 24.0;
 const POLL_DELAY_MS: u32 = 16;
@@ -190,6 +197,31 @@ fn sdl_error(prefix: &str) -> String {
 
 unsafe fn cast_event<T: Copy>(event: &SdlEvent) -> T {
     *(&*event as *const SdlEvent as *const T)
+}
+
+fn map_sound(name: SoundName) -> Sound {
+    match name {
+        SoundName::Select => Sound::Select,
+        SoundName::GoodAction => Sound::GoodAction,
+        SoundName::BadAction => Sound::BadAction,
+        SoundName::Error => Sound::Error,
+    }
+}
+
+fn map_vibration_strength(strength: CoreVibrationStrength) -> VibrationStrength {
+    match strength {
+        CoreVibrationStrength::Weak => VibrationStrength::Weak,
+        CoreVibrationStrength::Normal => VibrationStrength::Normal,
+        CoreVibrationStrength::Strong => VibrationStrength::Strong,
+    }
+}
+
+fn sync_platform(session: &Session) {
+    let core = session.core();
+    audio::set_enabled(core.sound_enabled());
+    audio::set_volume(core.sound_volume() as f32);
+    feedback::set_enabled(core.vibration_enabled());
+    feedback::set_strength(map_vibration_strength(core.vibration_strength()));
 }
 
 #[derive(Clone, Debug)]
@@ -360,38 +392,218 @@ impl Swipe {
     }
 }
 
-fn editing_text(state: &UiState, id: &str) -> String {
-    state
-        .items
-        .iter()
-        .find_map(|item| match item {
-            ItemState::Input { id: item_id, text, .. } if item_id == id =>
-            {
-                Some(text.clone())
-            }
+fn input_text<'a>(state: &'a UiState, id: &str) -> Option<&'a str> {
+    state.items.iter().find_map(|item| match item {
+        ItemState::Input {
+            id: item_id, text, ..
+        } if item_id == id => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+#[derive(Clone, Debug)]
+struct Editor {
+    id: String,
+    text: String,
+    cursor: usize,
+    numeric: bool,
+    multiline: bool,
+}
+
+impl Editor {
+    fn from_state(state: &UiState, id: &str) -> Option<Self> {
+        state.items.iter().find_map(|item| match item {
+            ItemState::Input {
+                id: item_id,
+                text,
+                numeric,
+                multiline,
+                ..
+            } if item_id == id => Some(Self {
+                id: id.to_string(),
+                cursor: text.len(),
+                text: text.clone(),
+                numeric: *numeric,
+                multiline: *multiline,
+            }),
             _ => None,
         })
-        .unwrap_or_default()
+    }
+
+    fn clamp_cursor(&mut self) {
+        self.cursor = self.cursor.min(self.text.len());
+        while self.cursor > 0 && !self.text.is_char_boundary(self.cursor) {
+            self.cursor -= 1;
+        }
+    }
+
+    fn insert(&mut self, text: &str) -> bool {
+        let value: String = if self.numeric {
+            text.chars().filter(|ch| ch.is_ascii_digit()).collect()
+        } else {
+            text.to_string()
+        };
+        if value.is_empty() {
+            return false;
+        }
+        self.text.insert_str(self.cursor, &value);
+        self.cursor += value.len();
+        true
+    }
+
+    fn backspace(&mut self) -> bool {
+        if self.cursor == 0 {
+            return false;
+        }
+        let previous = self.text[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+        self.text.replace_range(previous..self.cursor, "");
+        self.cursor = previous;
+        true
+    }
+
+    fn delete(&mut self) -> bool {
+        if self.cursor >= self.text.len() {
+            return false;
+        }
+        let next = self.text[self.cursor..]
+            .char_indices()
+            .nth(1)
+            .map(|(index, _)| self.cursor + index)
+            .unwrap_or(self.text.len());
+        self.text.replace_range(self.cursor..next, "");
+        true
+    }
+
+    fn move_left(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        self.cursor = self.text[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+    }
+
+    fn move_right(&mut self) {
+        if self.cursor >= self.text.len() {
+            return;
+        }
+        self.cursor = self.text[self.cursor..]
+            .char_indices()
+            .nth(1)
+            .map(|(index, _)| self.cursor + index)
+            .unwrap_or(self.text.len());
+    }
+
+    fn ime_properties(&self) -> ImeProperties {
+        ImeProperties {
+            input_type: if self.numeric {
+                ImeInputType::Number
+            } else {
+                ImeInputType::Text
+            },
+            text: self.text.clone(),
+            cursor_position: self.cursor,
+            anchor_position: None,
+        }
+    }
 }
 
-fn append_edit(session: &mut Session, text: &str) {
-    let state = session.state();
-    let Some(id) = state.editing_id.clone() else {
-        return;
-    };
-    let mut value = editing_text(&state, &id);
-    value.push_str(text);
-    let _ = session.apply(ClientAction::TextEdit { id, text: value });
+fn send_editor(session: &mut Session, editor: &mut Editor) {
+    let result = session.apply(ClientAction::TextEdit {
+        id: editor.id.clone(),
+        text: editor.text.clone(),
+    });
+    sync_platform(session);
+    if let Some(actual) = input_text(&result.state, &editor.id) {
+        editor.text = actual.to_string();
+    }
+    editor.clamp_cursor();
 }
 
-fn backspace_edit(session: &mut Session) {
-    let state = session.state();
-    let Some(id) = state.editing_id.clone() else {
+fn sync_editor_from_state(
+    state: &UiState,
+    editor: &mut Option<Editor>,
+    bridge: &mut MaliitBridge,
+    ime_active: &mut bool,
+    ime_dirty: &mut bool,
+) {
+    match (state.editing_id.as_deref(), editor.as_ref()) {
+        (None, Some(_)) => {
+            *editor = None;
+            bridge.hide();
+            *ime_active = false;
+            *ime_dirty = false;
+        }
+        (Some(id), None) => {
+            if let Some(new_editor) = Editor::from_state(state, id) {
+                *editor = Some(new_editor);
+                *ime_active = false;
+                *ime_dirty = true;
+            }
+        }
+        (Some(id), Some(current)) if current.id != id => {
+            *editor = Editor::from_state(state, id);
+            *ime_active = false;
+            *ime_dirty = true;
+        }
+        _ => {}
+    }
+}
+
+fn update_ime(
+    editor: &Option<Editor>,
+    bridge: &mut MaliitBridge,
+    ime_active: &mut bool,
+    ime_dirty: &mut bool,
+) {
+    if !*ime_dirty {
+        return;
+    }
+    let Some(editor) = editor else {
         return;
     };
-    let mut value = editing_text(&state, &id);
-    value.pop();
-    let _ = session.apply(ClientAction::TextEdit { id, text: value });
+    let props = editor.ime_properties();
+    if *ime_active {
+        bridge.update(&props);
+    } else {
+        bridge.show(&props);
+        *ime_active = true;
+    }
+    *ime_dirty = false;
+}
+
+fn apply_action(
+    session: &mut Session,
+    action: ClientAction,
+    editor: &mut Option<Editor>,
+    bridge: &mut MaliitBridge,
+    ime_active: &mut bool,
+    ime_dirty: &mut bool,
+    dirty: &mut bool,
+) -> bool {
+    let result = session.apply(action);
+    sync_platform(session);
+    if let Some(cue) = result.sound {
+        audio::play(map_sound(cue.name));
+    }
+    if result.vibrate {
+        feedback::vibrate();
+    }
+    sync_editor_from_state(
+        &result.state,
+        editor,
+        bridge,
+        ime_active,
+        ime_dirty,
+    );
+    *dirty = true;
+    result.state.quit
 }
 
 fn map_key(scancode: i32) -> Option<ClientAction> {
@@ -423,10 +635,11 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
     let mut dirty = true;
     let mut actions = Vec::new();
     let mut quit = false;
-    let frame_interval = options
-        .max_fps
-        .filter(|fps| *fps > 0)
-        .map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps)));
+    let mut editor: Option<Editor> = None;
+    let mut bridge = MaliitBridge::new();
+    let mut ime_active = false;
+    let mut ime_dirty = false;
+    sync_platform(&session);
 
     while !quit {
         let frame_start = std::time::Instant::now();
@@ -451,23 +664,53 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
                 }
                 SDL_KEYDOWN => {
                     let key: SdlKeyboardEvent = unsafe { cast_event(&event) };
-                    if session.state().editing_id.is_some() {
+                    if let Some(ed) = editor.as_mut() {
+                        let mut edited = false;
                         match key.keysym.scancode {
-                            SDL_SCANCODE_BACKSPACE => backspace_edit(&mut session),
                             SDL_SCANCODE_ESCAPE => actions.push(ClientAction::Bad),
+                            SDL_SCANCODE_BACKSPACE => {
+                                if ed.backspace() {
+                                    edited = true;
+                                }
+                            }
+                            SDL_SCANCODE_DELETE => {
+                                if ed.delete() {
+                                    edited = true;
+                                }
+                            }
+                            SDL_SCANCODE_LEFT => ed.move_left(),
+                            SDL_SCANCODE_RIGHT => ed.move_right(),
+                            SDL_SCANCODE_HOME => ed.cursor = 0,
+                            SDL_SCANCODE_END => ed.cursor = ed.text.len(),
+                            SDL_SCANCODE_RETURN if ed.multiline => {
+                                if ed.insert("\n") {
+                                    edited = true;
+                                }
+                            }
                             _ => {}
+                        }
+                        if edited {
+                            send_editor(&mut session, ed);
+                            ime_dirty = true;
+                            dirty = true;
+                        } else {
+                            ime_dirty = true;
                         }
                     } else if let Some(action) = map_key(key.keysym.scancode) {
                         actions.push(action);
                     }
                 }
                 SDL_TEXTINPUT => {
-                    if session.state().editing_id.is_some() {
+                    if let Some(ed) = editor.as_mut() {
                         let input: SdlTextInputEvent = unsafe { cast_event(&event) };
                         let text = unsafe { CStr::from_ptr(input.text.as_ptr() as *const c_char) }
                             .to_string_lossy()
                             .into_owned();
-                        append_edit(&mut session, &text);
+                        if ed.insert(&text) {
+                            send_editor(&mut session, ed);
+                            ime_dirty = true;
+                            dirty = true;
+                        }
                     }
                 }
                 SDL_MOUSEBUTTONDOWN => {
@@ -512,17 +755,85 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
             }
         }
 
+        for event in bridge.drain_events() {
+            match event {
+                ImeEvent::Area(top, area_height) => {
+                    bridge.set_keyboard_area(top, area_height);
+                }
+                ImeEvent::ActivationLost => {
+                    bridge.mark_activation_lost();
+                    ime_active = false;
+                    ime_dirty = true;
+                }
+                ImeEvent::Commit {
+                    text,
+                    replace_range,
+                    cursor_position,
+                    ..
+                } => {
+                    if let Some(ed) = editor.as_mut() {
+                        let start = replace_range.start.min(ed.text.len());
+                        let end = replace_range.end.min(ed.text.len());
+                        if start <= end
+                            && ed.text.is_char_boundary(start)
+                            && ed.text.is_char_boundary(end)
+                        {
+                            ed.text.replace_range(start..end, &text);
+                            ed.cursor = cursor_position.min(ed.text.len());
+                            ed.clamp_cursor();
+                            send_editor(&mut session, ed);
+                            ime_dirty = true;
+                            dirty = true;
+                        }
+                    }
+                }
+                ImeEvent::Key(key) => {
+                    if let Some(ed) = editor.as_mut() {
+                        let mut changed = false;
+                        match key {
+                            ImeKey::Escape => actions.push(ClientAction::Bad),
+                            ImeKey::Backspace => changed = ed.backspace(),
+                            ImeKey::Delete => changed = ed.delete(),
+                            ImeKey::Left => ed.move_left(),
+                            ImeKey::Right => ed.move_right(),
+                            ImeKey::Home => ed.cursor = 0,
+                            ImeKey::End => ed.cursor = ed.text.len(),
+                            ImeKey::Return if ed.multiline => changed = ed.insert("\n"),
+                            _ => {}
+                        }
+                        if changed {
+                            send_editor(&mut session, ed);
+                        }
+                        ime_dirty = true;
+                        dirty = true;
+                    }
+                }
+            }
+        }
+
         for action in actions.drain(..) {
-            let result = session.apply(action);
-            dirty = true;
-            if result.state.quit {
+            if apply_action(
+                &mut session,
+                action,
+                &mut editor,
+                &mut bridge,
+                &mut ime_active,
+                &mut ime_dirty,
+                &mut dirty,
+            ) {
                 quit = true;
                 break;
             }
         }
 
+        update_ime(&editor, &mut bridge, &mut ime_active, &mut ime_dirty);
+
         if dirty && !quit {
             let state = session.state();
+            let caret = editor.as_ref().map(|ed| Caret {
+                id: ed.id.clone(),
+                byte: ed.cursor,
+            });
             let mut canvas = SdlCanvas {
                 renderer: unsafe { &mut *context.renderer },
             };
@@ -530,13 +841,17 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
                 SDL_SetRenderDrawColor(context.renderer, 0, 0, 0, 255);
                 SDL_RenderClear(context.renderer);
             }
-            draw_ui(&mut canvas, &state, width, height);
+            draw_ui_with_caret(&mut canvas, &state, width, height, caret.as_ref());
             unsafe {
                 SDL_RenderPresent(context.renderer);
             }
             dirty = false;
         }
 
+        let max_fps = session.core().max_fps().or(options.max_fps);
+        let frame_interval = max_fps
+            .filter(|fps| *fps > 0)
+            .map(|fps| Duration::from_secs_f64(1.0 / f64::from(fps)));
         if let Some(interval) = frame_interval {
             let elapsed = frame_start.elapsed();
             if elapsed < interval {
@@ -547,5 +862,6 @@ pub fn run_with_session(mut session: Session, options: NativeOptions) -> Result<
             unsafe { SDL_Delay(POLL_DELAY_MS) };
         }
     }
+    bridge.stop();
     Ok(())
 }

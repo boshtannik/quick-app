@@ -11,5 +11,5 @@ mod font_data;
 pub mod sdl;
 
 pub use canvas::{Canvas, Color, Rect, TextAlign, BLACK, TRANSPARENT, WHITE};
-pub use draw::{draw_ui, draw_ui_with_metrics, Metrics};
+pub use draw::{draw_ui, draw_ui_with_caret, draw_ui_with_metrics, Caret, Metrics};
 pub use sdl::{run_native, run_with_session, NativeOptions};

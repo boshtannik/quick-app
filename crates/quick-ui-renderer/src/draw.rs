@@ -44,6 +44,12 @@ impl Default for Metrics {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caret {
+    pub id: String,
+    pub byte: usize,
+}
+
 fn theme(state: &UiState) -> (Color, Color) {
     if state.inverted {
         (WHITE, BLACK)
@@ -100,7 +106,17 @@ fn dot(canvas: &mut impl Canvas, x: i32, y: i32, color: Color, m: &Metrics) {
 }
 
 pub fn draw_ui(canvas: &mut impl Canvas, state: &UiState, width: i32, height: i32) {
-    draw_ui_with_metrics(canvas, state, width, height, &Metrics::default());
+    draw_ui_with_caret(canvas, state, width, height, None);
+}
+
+pub fn draw_ui_with_caret(
+    canvas: &mut impl Canvas,
+    state: &UiState,
+    width: i32,
+    height: i32,
+    caret: Option<&Caret>,
+) {
+    draw_ui_with_metrics_and_caret(canvas, state, width, height, &Metrics::default(), caret);
 }
 
 pub fn draw_ui_with_metrics(
@@ -110,13 +126,24 @@ pub fn draw_ui_with_metrics(
     height: i32,
     m: &Metrics,
 ) {
+    draw_ui_with_metrics_and_caret(canvas, state, width, height, m, None);
+}
+
+pub fn draw_ui_with_metrics_and_caret(
+    canvas: &mut impl Canvas,
+    state: &UiState,
+    width: i32,
+    height: i32,
+    m: &Metrics,
+    caret: Option<&Caret>,
+) {
     let (bg, fg) = theme(state);
     canvas.fill_rect(Rect::new(0, 0, width, height), bg);
 
     if let Some(overlay) = &state.overlay {
         draw_overlay(canvas, overlay, width, height, m, bg, fg);
     } else {
-        draw_menu(canvas, state, width, height, m, bg, fg);
+        draw_menu(canvas, state, width, height, m, bg, fg, caret);
     }
 
     if state.show_back_dot {
@@ -137,6 +164,7 @@ fn draw_menu(
     m: &Metrics,
     bg: Color,
     fg: Color,
+    caret: Option<&Caret>,
 ) {
     let items = &state.items;
     let selected = items
@@ -156,7 +184,7 @@ fn draw_menu(
         let h = item_height(item, m);
         if y + h >= 0 && y <= height {
             let rect = Rect::new(m.padding, y, row_width, h);
-            draw_item(canvas, item, rect, m, bg, fg);
+            draw_item(canvas, item, rect, m, bg, fg, caret);
         }
         y += h + m.row_spacing;
     }
@@ -184,6 +212,7 @@ fn draw_item(
     m: &Metrics,
     bg: Color,
     fg: Color,
+    caret: Option<&Caret>,
 ) {
     match item {
         ItemState::Header { text, .. } => {
@@ -313,7 +342,7 @@ fn draw_item(
                 fg,
             );
         }
-        ItemState::Input { .. } => draw_input(canvas, item, rect, m, bg, fg),
+        ItemState::Input { .. } => draw_input(canvas, item, rect, m, bg, fg, caret),
         ItemState::Color {
             label,
             red,
@@ -453,6 +482,14 @@ fn draw_text_row(
     }
 }
 
+fn clamp_boundary(text: &str, mut byte: usize) -> usize {
+    byte = byte.min(text.len());
+    while !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    byte
+}
+
 fn draw_input(
     canvas: &mut impl Canvas,
     item: &ItemState,
@@ -460,8 +497,10 @@ fn draw_input(
     m: &Metrics,
     bg: Color,
     fg: Color,
+    caret: Option<&Caret>,
 ) {
     let ItemState::Input {
+        id,
         label,
         placeholder,
         text,
@@ -497,7 +536,7 @@ fn draw_input(
     if style == "bordered" {
         canvas.stroke_rect(box_rect, if *selected { 2 } else { 1 }, ink);
     }
-    let shown = if text.is_empty() { placeholder } else { text };
+    let shown = if text.is_empty() { placeholder.as_str() } else { text.as_str() };
     let shown = fit_text(shown, box_rect.w - 12, m.body_scale);
     text_center_y(
         canvas,
@@ -508,6 +547,22 @@ fn draw_input(
         ink,
         TextAlign::Left,
     );
+    if let Some(caret) = caret.filter(|caret| caret.id == id.as_str()) {
+        let max_bytes = text.len().min(caret.byte);
+        let prefix = &text[..clamp_boundary(text, max_bytes)];
+        let char_count = prefix.chars().count() as i32;
+        let caret_x = box_rect.x + 6 + char_count * font::GLYPH_WIDTH * m.body_scale;
+        let caret_height = box_rect.h - 12;
+        canvas.fill_rect(
+            Rect::new(
+                caret_x.min(box_rect.right() - 4),
+                box_rect.y + 6,
+                2,
+                caret_height.max(8),
+            ),
+            ink,
+        );
+    }
     if style == "underlined" {
         let underline_y = box_rect.y + box_rect.h - 2;
         canvas.fill_rect(Rect::new(box_rect.x, underline_y, box_rect.w, 2), ink);

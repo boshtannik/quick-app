@@ -867,6 +867,8 @@ fn main_run() -> Result<(), String> {
                     "-p",
                     "quick-app-core",
                     "-p",
+                    "quick-ui-platform",
+                    "-p",
                     "quick-ui-compiler",
                 ],
                 None,

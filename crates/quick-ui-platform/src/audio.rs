@@ -88,19 +88,19 @@ static SOUND_CONFIG: Mutex<SoundConfig> = Mutex::new(SoundConfig {
     volume: DEFAULT_SOUND_VOLUME,
 });
 
-pub(crate) fn configure(config: SoundConfig) {
+pub fn configure(config: SoundConfig) {
     if let Ok(mut guard) = SOUND_CONFIG.lock() {
         *guard = config.normalized();
     }
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
+pub fn set_enabled(enabled: bool) {
     if let Ok(mut guard) = SOUND_CONFIG.lock() {
         guard.enabled = enabled;
     }
 }
 
-pub(crate) fn set_volume(volume: f32) {
+pub fn set_volume(volume: f32) {
     if let Ok(mut guard) = SOUND_CONFIG.lock() {
         guard.volume = volume.clamp(MIN_SOUND_VOLUME, MAX_SOUND_VOLUME);
     }
@@ -197,7 +197,7 @@ fn scale_pcm(pcm: &[u8], volume: f32) -> Vec<u8> {
     scaled
 }
 
-pub(crate) fn play(sound: Sound) {
+pub fn play(sound: Sound) {
     let config = current_config().normalized();
     if !config.enabled || config.volume <= MIN_SOUND_VOLUME {
         return;

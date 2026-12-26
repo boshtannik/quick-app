@@ -2862,6 +2862,7 @@ version = "0.1.0"
 dependencies = [
  "i-slint-common",
  "i-slint-core",
+ "quick-ui-platform",
  "slint",
  "zbus",
 ]
@@ -2891,11 +2892,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-ui-platform"
+version = "0.5.0"
+dependencies = [
+ "zbus",
+]
+
+[[package]]
 name = "quick-ui-renderer"
 version = "0.5.0"
 dependencies = [
+ "quick-app-core",
  "quick-ui-bridge",
  "quick-ui-compiler",
+ "quick-ui-platform",
 ]
 
 [[package]]

@@ -4,9 +4,10 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR GPL-3.0-or-later"
 publish = false
-description = "Standalone Slint platform backend: SDL2 host, FemtoVG GPU renderer, Sailfish Maliit bridge, sounds"
+description = "Transitional Slint platform host (SDL2/FemtoVG) while the native renderer moves to SDL2"
 
 [dependencies]
+quick-ui-platform = { path = "../quick-ui-platform" }
 i-slint-core = { path = "../../../slint-sailfish/slint/internal/core", default-features = false, features = [
     "std",
 ] }

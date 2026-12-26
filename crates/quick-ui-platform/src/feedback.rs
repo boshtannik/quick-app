@@ -55,25 +55,25 @@ static VIBRATION_CONFIG: Mutex<VibrationConfig> = Mutex::new(VibrationConfig {
 
 static CONNECTION: Mutex<Option<zbus::blocking::Connection>> = Mutex::new(None);
 
-pub(crate) fn configure(config: VibrationConfig) {
+pub fn configure(config: VibrationConfig) {
     if let Ok(mut guard) = VIBRATION_CONFIG.lock() {
         *guard = config;
     }
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
+pub fn set_enabled(enabled: bool) {
     if let Ok(mut guard) = VIBRATION_CONFIG.lock() {
         guard.enabled = enabled;
     }
 }
 
-pub(crate) fn set_strength(strength: VibrationStrength) {
+pub fn set_strength(strength: VibrationStrength) {
     if let Ok(mut guard) = VIBRATION_CONFIG.lock() {
         guard.strength = strength;
     }
 }
 
-pub(crate) fn vibrate() {
+pub fn vibrate() {
     if !VIBRATION_SUPPORTED {
         return;
     }
